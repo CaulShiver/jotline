@@ -867,11 +867,14 @@ class MarkdownEditor(TextArea):
 
     async def _on_paste(self, event: events.Paste) -> None:
         # A terminal pastes a dropped file as its path. When that is an image, the app attaches it and
-        # links it here. Anything else is left for TextArea's own handler, which Textual calls next.
+        # links it here; anything else is pasted as text. This method does both, so Textual must not
+        # also call TextArea's handler afterwards, which would paste the text twice.
+        event.prevent_default()
         attach = getattr(self.app, "attach_pasted", None)
         if attach is not None and not self.read_only and attach(event.text):
             event.stop()
-            event.prevent_default()
+            return
+        await super()._on_paste(event)
 
     def set_vim(self, enabled: bool) -> None:
         """Turn Vim-style keys on or off for this editor. Off, the editor is exactly as before."""

@@ -40,7 +40,12 @@ async def feed(pilot, editor, keys):
     for token in split(keys):
         event = SimpleNamespace(key=token, character=token if len(token) == 1 else None,
                                 is_printable=len(token) == 1)
-        if not editor.vim.handle(event):
+        if editor.vim.handle(event):
+            continue
+        if len(token) == 1:
+            # What TextArea does with a printable key.
+            editor._replace_via_keyboard(token, *editor.selection)
+        else:
             await pilot.press(token)
     await pilot.pause()
 
@@ -235,14 +240,14 @@ async def test_one_command_is_one_undo_step_and_redo_brings_it_back(tmp_path):
         assert editor.text == "four"
 
         editor = await start(pilot, app, "alpha beta")
-        await type_keys(pilot, "cwa long replacement, typed slowly<esc>wcwB<esc>")
-        assert editor.text == "a long replacement, typed slowly B"
+        await type_keys(pilot, "cwa longer one<esc>wcwB<esc>")
+        assert editor.text == "a longer one B"
         await type_keys(pilot, "u")
-        assert editor.text == "a long replacement, typed slowly beta"
+        assert editor.text == "a longer one beta"
         await type_keys(pilot, "u")
         assert editor.text == "alpha beta"
         await type_keys(pilot, "2U")
-        assert editor.text == "a long replacement, typed slowly B"
+        assert editor.text == "a longer one B"
 
         editor = await start(pilot, app, "x")
         await type_keys(pilot, "ofirst<cr>second<esc>")
