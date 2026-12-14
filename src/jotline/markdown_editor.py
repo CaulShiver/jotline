@@ -863,6 +863,14 @@ class MarkdownEditor(TextArea):
             return True
         return super().check_consume_key(key, character)
 
+    async def _on_paste(self, event: events.Paste) -> None:
+        # A terminal pastes a dropped file as its path. When that is an image, the app attaches it and
+        # links it here. Anything else is left for TextArea's own handler, which Textual calls next.
+        attach = getattr(self.app, "attach_pasted", None)
+        if attach is not None and not self.read_only and attach(event.text):
+            event.stop()
+            event.prevent_default()
+
     async def _on_key(self, event: events.Key) -> None:
         if not self.read_only and self.tab_behavior == "indent" and event.key in ("tab", "shift+tab"):
             row, _ = self.cursor_location

@@ -32,7 +32,7 @@ VIEW_COLLECTIONS = ('all', 'starred', *COLLECTIONS)
 DEFAULT_COLLECTIONS = ('inbox', 'projects', 'areas', 'resources')
 BOOLEAN_SETTINGS = ('line_numbers', 'soft_wrap', 'highlight_line', 'markdown_highlighting', 'smart_lists',
                     'focus_on_start', 'show_hints', 'outliner_on_start', 'readable_filenames',
-                    'week_starts_sunday')
+                    'week_starts_sunday', 'attach_pasted_images')
 
 
 def theme_label(theme: str) -> str:
@@ -188,6 +188,7 @@ class Settings:
     readable_filenames: bool = False
     # The daily log calendar starts its weeks on Monday unless this is on.
     week_starts_sunday: bool = False
+    attach_pasted_images: bool = True
 
     active_workspace: str = "default"
     workspace_names: list[str] = field(default_factory=lambda: ["default"])

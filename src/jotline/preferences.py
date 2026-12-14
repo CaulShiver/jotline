@@ -66,7 +66,8 @@ class Preferences(Modal[Settings | None]):
                                     ('show_hints', 'Show writing hints'),
                                     ('outliner_on_start', 'Open notes in outliner mode'),
                                     ('readable_filenames', 'Readable filenames'),
-                                    ('week_starts_sunday', 'Calendar weeks start on Sunday')):
+                                    ('week_starts_sunday', 'Calendar weeks start on Sunday'),
+                                    ('attach_pasted_images', 'Pasting an image file’s path attaches the image')):
                     with Horizontal(classes='pref-toggle'):
                         yield Label(title)
                         tooltip = (title if name != 'readable_filenames' else

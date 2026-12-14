@@ -13,6 +13,7 @@ import time
 from uuid import uuid4
 import zipfile
 
+from .attachments import FOLDER as ATTACHMENTS, MAX_ATTACHMENT_BYTES, NAME as ATTACHMENT_NAME
 from .filesystem import create_private_temp, fs as os, read_regular_at, replace_at, unlink_quietly
 from .limits import MAX_NOTE_BYTES, MAX_SETTINGS_BYTES
 from .store import validate_note_id
@@ -503,6 +504,21 @@ def _prune_backups(vault, folder: int, keep_name: str) -> None:
     sync_directory(folder)
 
 
+def _read_bytes_at(directory: int, name: str, limit: int) -> bytes:
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("not a regular file")
+        data = bytearray()
+        while len(data) <= limit and (chunk := os.read(fd, min(1024 * 1024, limit + 1 - len(data)))):
+            data.extend(chunk)
+    finally:
+        os.close(fd)
+    if len(data) > limit:
+        raise ValueError("file exceeds the size limit")
+    return bytes(data)
+
+
 def backup(vault, *, automatic: bool = False, vault_directory: int | None = None,
            pending: tuple[str, str] | None = None, skip_names: tuple[str, ...] = ()) -> Path:
     with _vault_directory(vault, vault_directory) as root:
@@ -517,11 +533,12 @@ def backup(vault, *, automatic: bool = False, vault_directory: int | None = None
                     prune_stale_temps(stale)
                 except OSError:
                     pass
-            sources: list[tuple[int, str, str, int]] = []
+            sources: list[tuple[int, str, str, int, bool]] = []
             skipped = []
             source_bytes = 0
 
-            def add_source(source_fd: int, source_name: str, archive_name: str, limit: int) -> None:
+            def add_source(source_fd: int, source_name: str, archive_name: str, limit: int,
+                           binary: bool = False) -> None:
                 nonlocal source_bytes
                 if len(sources) >= MAX_BACKUP_ENTRIES - 1:
                     skipped.append({"path": archive_name, "reason": "backup entry budget reached"})
@@ -534,8 +551,11 @@ def backup(vault, *, automatic: bool = False, vault_directory: int | None = None
                 if source_bytes + info.st_size > MAX_BACKUP_BYTES:
                     skipped.append({"path": archive_name, "reason": "backup byte budget reached"})
                     return
+                if binary and (not stat.S_ISREG(info.st_mode) or info.st_size > limit):
+                    skipped.append({"path": archive_name, "reason": "not a regular file within the size limit"})
+                    return
                 source_bytes += info.st_size
-                sources.append((source_fd, source_name, archive_name, limit))
+                sources.append((source_fd, source_name, archive_name, limit, binary))
 
             pending_name = pending[0] if pending else None
             # skip_names drops a file the pending bytes replace under a different name,
@@ -585,27 +605,52 @@ def backup(vault, *, automatic: bool = False, vault_directory: int | None = None
             except OSError as error:
                 skipped.append({"path": ".jotline-templates", "reason": str(error)})
 
+            # Attachments go last, so when the archive's budget runs out it is files that are
+            # skipped, never notes. They are copies of files that exist elsewhere; notes are not.
+            attachment_fd = None
+            try:
+                attachment_fd = os.open(ATTACHMENTS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
+                with os.scandir(attachment_fd) as entries:
+                    for index, entry in enumerate(sorted(entries, key=lambda entry: entry.name)):
+                        if index >= MAX_BACKUP_ENTRIES:
+                            skipped.append({"path": ATTACHMENTS, "reason": "backup scan budget reached"})
+                            break
+                        if ATTACHMENT_NAME.fullmatch(entry.name):
+                            add_source(attachment_fd, entry.name, f"{ATTACHMENTS}/{entry.name}",
+                                       MAX_ATTACHMENT_BYTES, binary=True)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                skipped.append({"path": ATTACHMENTS, "reason": str(error)})
+
+            def close_folders() -> None:
+                for extra in (template_fd, attachment_fd):
+                    if extra is not None:
+                        os.close(extra)
+
             try:
                 fd, temporary = create_private_temp(folder, ".backup-")
             except BaseException:
-                if template_fd is not None:
-                    os.close(template_fd)
+                close_folders()
                 raise
             try:
                 with os.fdopen(fd, "w+b") as stream:
                     with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                         written_bytes = 0
-                        for source_fd, source_name, archive_name, limit in sources:
+                        for source_fd, source_name, archive_name, limit, binary in sources:
                             try:
-                                raw = read_regular_at(source_fd, source_name, limit)
+                                encoded = (_read_bytes_at(source_fd, source_name, limit) if binary
+                                           else read_regular_at(source_fd, source_name, limit).encode("utf-8"))
                             except (OSError, ValueError) as error:
                                 skipped.append({"path": archive_name, "reason": str(error)})
                                 continue
-                            encoded = raw.encode("utf-8")
                             if written_bytes + len(encoded) > MAX_BACKUP_BYTES:
                                 skipped.append({"path": archive_name, "reason": "backup byte budget reached"})
                                 continue
-                            archive.writestr(archive_name, encoded)
+                            # Images and PDFs are compressed already; storing them keeps the day's
+                            # first save from waiting on a second pass over every attachment.
+                            archive.writestr(archive_name, encoded,
+                                             compress_type=zipfile.ZIP_STORED if binary else None)
                             written_bytes += len(encoded)
                         if pending is not None:
                             encoded = pending[1].encode("utf-8")
@@ -616,15 +661,15 @@ def backup(vault, *, automatic: bool = False, vault_directory: int | None = None
                                 skipped.append({"path": pending[0], "reason": "backup byte budget reached"})
                         archive.writestr("jotline-backup-manifest.json", json.dumps({
                             "created": datetime.now().astimezone().isoformat(), "skipped": skipped,
-                            "scope": "Root Markdown notes, settings, and Markdown templates; excludes history and other backups",
+                            "scope": ("Root Markdown notes, settings, Markdown templates, and attachments; "
+                                      "excludes history and other backups"),
                         }, indent=2))
                     stream.flush()
                     os.fsync(stream.fileno())
                 replace_at(folder, temporary, name)
                 sync_directory(folder)
             finally:
-                if template_fd is not None:
-                    os.close(template_fd)
+                close_folders()
                 unlink_quietly(folder, temporary)
 
             new_warning = (f"Backup skipped {len(skipped)} unsafe, unreadable, or over-budget entries; see its manifest"

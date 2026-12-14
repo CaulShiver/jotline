@@ -41,7 +41,9 @@ from .completion import SHELLS, script
 from . import crypto
 from .crypto import check_passphrase
 from .desktop import DESKTOP_ACTIONS, RECIPE_NAMES, run_desktop_command
-from .export import BINARY, FORMAT_NAMES, FORMATS, export_bytes, format_for, write_export
+from .attachments import linked_names
+from .export import (BINARY, FORMAT_NAMES, FORMATS, carry_attachments, export_bytes, format_for, image_embedder,
+                     write_export)
 from .external_editor import ENCRYPTED, NO_EDITOR, UNSAVED, configured_editor, run_editor
 from .filename_migration import migrate_filenames
 from .fuzzy import match as fuzzy_match
@@ -418,7 +420,7 @@ def encryption_in_help() -> bool:
 
 
 def command_epilog(*, encryption: bool) -> str:
-    notes = "move, tag, edit, trash, rename, actions, run"
+    notes = "move, tag, attach, attachments, edit, trash, rename, actions, run"
     vault = "backup, backups, restore-backup, recoveries, doctor, stats, filenames"
     if encryption:
         notes += ", encrypt, decrypt"
@@ -552,6 +554,14 @@ def build_parser() -> argparse.ArgumentParser:
     tagging = add_command("tag", help="Add inline tags to a note")
     tagging.add_argument("id", metavar="NOTE", help=NOTE_HELP)
     tagging.add_argument("tags", nargs="+")
+    attach = add_command("attach", help="Copy files into the vault and link them from a note")
+    attach.add_argument("id", metavar="NOTE", help=NOTE_HELP)
+    attach.add_argument("file", metavar="FILE", nargs="+", type=Path,
+                        help="A file to copy into the vault's attachments folder; the original is left alone")
+    attach.add_argument("--json", action="store_true", help="Print the note and its new attachments as JSON")
+    attached = add_command("attachments", help="List the files kept in the vault's attachments folder")
+    attached.add_argument("--unused", action="store_true", help="Only files that no note links to")
+    attached.add_argument("--json", action="store_true", help="Print attachments as JSON")
     backlinks = add_command("backlinks", help="List notes that link here, and outgoing links")
     backlinks.add_argument("id", metavar="NOTE", help=NOTE_HELP)
     backlinks.add_argument("--json", action="store_true", help="Print connections as JSON")
@@ -1075,11 +1085,16 @@ def run_export(run: Invocation) -> None:
     if fmt in BINARY and args.output is None:
         raise ValueError(f"{FORMAT_NAMES[fmt]} export needs --output FILE")
     titles = {} if fmt == "markdown" else run.vault.titles(run.workspace)
+    images = image_embedder(run.vault) if fmt != "markdown" and linked_names(note.body) else None
     if args.output is not None:
-        written = write_export(args.output, export_bytes(note.title, note.body, fmt, titles), force=args.force)
+        written = write_export(args.output, export_bytes(note.title, note.body, fmt, titles, images),
+                               force=args.force)
         print(terminal_text(written))
+        if carried := carry_attachments(run.vault, note.body, fmt, written):
+            print(terminal_text(carried), file=sys.stderr)
         return
-    body = note.body if fmt == "markdown" else export_bytes(note.title, note.body, fmt, titles).decode("utf-8")
+    body = (note.body if fmt == "markdown"
+            else export_bytes(note.title, note.body, fmt, titles, images).decode("utf-8"))
     if sys.stdout.isatty() and has_terminal_controls(body) and not args.raw:
         raise ValueError(REFUSED_CONTROLS)
     # A missing final newline glues the next shell prompt onto the note.
@@ -1236,6 +1251,56 @@ def run_backlinks(run: Invocation) -> None:
     report_warnings(run.vault)
 
 
+def run_attach(run: Invocation) -> None:
+    # Imported on use: no other command needs it.
+    from .attachments import attach_file, markdown_link, readable_size
+
+    args = run.args
+    note = read_note_here(run, args.id)
+    if note.locked:
+        raise ValueError("That note is encrypted and locked; pass --unlock to change it")
+    # Every file is read before anything is linked, so a missing one leaves the note as it was.
+    added = [(path, attach_file(run.vault, path)) for path in args.file]
+    links = "\n".join(markdown_link(attachment, path.name) for path, attachment in added)
+    note = run.vault.append_note(note.id, links + "\n", run.workspace, line_break=True)
+    if args.json:
+        print(json.dumps(note_record(note) | {"attachments": [attachment.as_dict() for _, attachment in added]},
+                         ensure_ascii=True))
+    elif sys.stdout.isatty():
+        total = readable_size(sum(attachment.size for _, attachment in added))
+        print(terminal_text(f"Attached {len(added)} file{'s' if len(added) != 1 else ''} ({total}) to "
+                            f"{note.title}"))
+    else:
+        print(note.id)
+    if note.encrypted:
+        interactive_note("The note is encrypted; its attachments are not.")
+    report_warnings(run.vault)
+
+
+def run_attachments(run: Invocation) -> None:
+    from .attachments import listed, readable_size, usage
+
+    warnings: list[str] = []
+    files = listed(run.vault, warnings)
+    used = usage(run.vault.notes())
+    if run.args.unused:
+        files = [attachment for attachment in files if attachment.name not in used]
+    if run.args.json:
+        print(json.dumps([attachment.as_dict() | {"notes": [note.id for note in used.get(attachment.name, [])]}
+                          for attachment in files], ensure_ascii=True))
+    else:
+        for attachment in files:
+            count = len(used.get(attachment.name, []))
+            print("\t".join((attachment.relative, readable_size(attachment.size),
+                             f"{count} note{'s' if count != 1 else ''}" if count else "unused")))
+        if not files:
+            interactive_note("No unused attachments" if run.args.unused
+                             else "No attachments yet; add one with jotline attach NOTE FILE")
+    for problem in warnings:
+        warning(problem)
+    report_warnings(run.vault)
+
+
 def run_tags(run: Invocation) -> None:
     counts = sorted(run.vault.tags(run.workspace).items())
     if run.args.json:
@@ -1268,7 +1333,7 @@ def run_without_vault(run: Invocation) -> None:
         else:
             print(terminal_text(no_vault_message(path)))
         return
-    if command in ("export", "backlinks", "edit", "move", "trash", "rename"):
+    if command in ("export", "backlinks", "edit", "move", "trash", "rename", "attach"):
         raise NoMatchingNote(f"No note with ID or title {args.id}; there is no vault yet at {path}")
     if command == "actions":
         run_actions(run)
@@ -1316,14 +1381,16 @@ COMMANDS = {
     "edit": run_edit, "move": run_move, "trash": run_trash, "rename": run_rename,
     "encrypt": run_sealing, "decrypt": run_sealing, "encryption": run_encryption,
     "workspaces": run_workspaces, "tags": run_tags, "doctor": run_doctor,
-    "filenames": run_filenames, "open": run_app, None: run_app,
+    "filenames": run_filenames, "attach": run_attach, "attachments": run_attachments,
+    "open": run_app, None: run_app,
 }
 # Commands that must not turn a mistyped path into a new vault. Some change a
 # note, but only one that already exists.
 READ_ONLY_COMMANDS = {"list", "actions", "export", "workspaces", "tags", "tasks", "doctor",
-                      "stats", "backlinks", "backups", "recoveries", "edit", "move", "trash", "rename"}
+                      "stats", "backlinks", "backups", "recoveries", "edit", "move", "trash", "rename",
+                      "attach", "attachments"}
 # Commands that do not look inside a workspace, so --workspace is not checked for them.
-ANY_WORKSPACE_COMMANDS = {"actions", "backup", "backups", "doctor", "encryption", "filenames"}
+ANY_WORKSPACE_COMMANDS = {"actions", "attachments", "backup", "backups", "doctor", "encryption", "filenames"}
 
 
 def check_workspace(args: argparse.Namespace, vault: Vault | None, settings: Settings) -> str:

@@ -11,7 +11,7 @@ with examples, and `jotline COMMAND --help` shows one command's options.
 | Capture | `capture`, `append`, `prepend`, `daily` |
 | Find | `list` (or `search`), `open`, `backlinks`, `tags`, `workspaces` |
 | Tasks | `tasks`, `done` |
-| Notes | `move`, `tag`, `edit`, `trash`, `rename`, `actions`, `run`, and `encrypt` / `decrypt` when encryption is available |
+| Notes | `move`, `tag`, `attach`, `attachments`, `edit`, `trash`, `rename`, `actions`, `run`, and `encrypt` / `decrypt` when encryption is available |
 | Export and import | `export`, `import` |
 | Vault care | `backup`, `backups`, `restore-backup`, `recoveries`, `doctor`, `stats`, `filenames`, and `encryption` when a key or the extra is present |
 | Setup | `path`, `completion`, `desktop` |
@@ -93,8 +93,8 @@ jotline list '#team' --workspace work
 ## Naming a note
 
 Every command that takes a note uses the same rule: `open`, `export`, `append`,
-`prepend`, `tag`, `backlinks`, `done`, `run`, `edit`, `move`, `trash`, `rename`, and
-`encrypt` / `decrypt`. In order:
+`prepend`, `tag`, `attach`, `backlinks`, `done`, `run`, `edit`, `move`, `trash`,
+`rename`, and `encrypt` / `decrypt`. In order:
 
 1. a file named exactly that, without `.md` (`jotline export buy-milk--a1b2c3`),
    which opens the note ID stored in the file,
@@ -104,7 +104,7 @@ Every command that takes a note uses the same rule: `open`, `export`, `append`,
    including a title written with Markdown markers, such as `- [ ] buy milk`,
 4. the one title that clearly matches best (`jotline export milk`).
 
-`export`, `append`, `prepend`, `tag`, `backlinks`, `done`, `run`, `edit`,
+`export`, `append`, `prepend`, `tag`, `attach`, `backlinks`, `done`, `run`, `edit`,
 `encrypt` and `decrypt` take that closest title on their own. `move`, `trash` and
 `rename` do not. At a terminal they ask first. Pass `--yes` to accept it
 without asking. Outside a terminal, without `--yes`, they refuse and list the
@@ -256,6 +256,27 @@ named; `--json` output carries each task's rule as `repeat`. Tasks in the trash 
 inside fenced code blocks are ignored. Tasks in locked encrypted notes are left
 out with a warning; pass `--unlock` to include them.
 
+## Attachments
+
+```sh
+jotline attach 'Trip notes' ~/Pictures/map.png ~/Downloads/tickets.pdf
+jotline attachments
+jotline attachments --unused
+```
+
+`attach NOTE FILE…` copies each file into the vault's `attachments` folder and
+adds a link for each on its own line at the end of the note: `![map.png](…)`
+for an image, `[tickets.pdf](…)` for anything else. The originals are left
+alone. Every file is read before the note is touched, so one bad path attaches
+nothing to the note. A file can be at most 25 MB. At a terminal the command
+confirms in words; piped, it prints the note ID, and `--json` adds the stored
+names.
+
+`attachments` lists every stored file with its size and how many notes link to
+it, across all workspaces. `--unused` lists only the files no note links to.
+Jotline never deletes an attachment; remove an unused one yourself. More in
+[your vault](vault.md#attachments).
+
 ## Export
 
 ```sh
@@ -273,7 +294,12 @@ Chrome, Microsoft Edge, LibreOffice or pandoc with a PDF engine, whichever is
 installed. If no converter is installed, or LibreOffice is installed but cannot
 convert, the error says so and suggests exporting HTML instead. Checkboxes print
 as ☐/☒ and `[[links]]` as their titles. Raw HTML in a note is shown as text and
-images become links, so an export never reads other files or contacts a server.
+images become links, so an export never contacts a server and reads no file
+outside the vault. The exception is an image you [attached](#attachments): it
+is written into the HTML, Word or PDF copy. With `--output`, a Markdown export
+also copies the note's attachments into an `attachments` folder beside the
+file, and an HTML export copies the attached files that are not images; the
+command says where they went on stderr.
 
 Stdout export preserves the note body, including its line endings, and ends
 with a newline when the note does not already have one, so the next shell

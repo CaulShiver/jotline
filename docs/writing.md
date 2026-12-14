@@ -145,6 +145,9 @@ selected so you can shorten the replacement and retry.
   scoped to the workspace.
 - **Extract selection to new note** saves the selection as an inbox note and
   leaves a `[[id|title]]` link. Undo reverses the replacement in the source.
+- **Attach a file to this note…** copies a file into the vault and links it at
+  the cursor; pasting an image file's path does the same. See
+  [attachments](vault.md#attachments).
 - **Clip a web page into a new note…** asks for an address, fetches that page
   once and saves its readable text to the inbox with its source link. It is the
   only command that uses the network; see

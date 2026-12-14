@@ -6,6 +6,7 @@ and LibreOffice for either. Nothing is uploaded anywhere.
 """
 from __future__ import annotations
 
+import base64
 import html
 import os
 from pathlib import Path
@@ -113,14 +114,45 @@ def printable_markdown(body: str, titles: dict[str, str] | None = None,
     return rewrite_wiki_links(rendered, replace)
 
 
-def render_html(title: str, body: str, titles: dict[str, str] | None = None) -> str:
-    """A self-contained page. Raw HTML in the note is shown as text and nothing is loaded from elsewhere."""
+EMBED_LIMIT_BYTES = 64 * 1024 * 1024
+
+
+def image_embedder(vault):
+    """Turns ``attachments/name.png`` into a ``data:`` address holding that attachment, for a page that
+    must stand alone. Returns None for anything else, and once the page would pass EMBED_LIMIT_BYTES."""
+    from .attachments import FOLDER, IMAGE_TYPES, read_attachment
+
+    spent = 0
+
+    def embed(source: str) -> str | None:
+        nonlocal spent
+        folder, _, name = source.partition("/")
+        kind = IMAGE_TYPES.get(Path(name).suffix.lower())
+        if folder != FOLDER or kind is None:
+            return None
+        data = read_attachment(vault, name, EMBED_LIMIT_BYTES - spent)
+        if data is None:
+            return None
+        spent += len(data)
+        return f"data:{kind};base64,{base64.b64encode(data).decode('ascii')}"
+
+    return embed
+
+
+def render_html(title: str, body: str, titles: dict[str, str] | None = None, images=None) -> str:
+    """A self-contained page. Raw HTML in the note is shown as text and nothing is loaded from elsewhere.
+
+    ``images`` is image_embedder(vault) when attached images should be written into the page.
+    """
     from .rendering import markdown_parser
 
     renderer = markdown_parser()
-    content = renderer.render(printable_markdown(body, titles))
+    env: dict = {} if images is None else {"jotline_images": images}
+    content = renderer.render(printable_markdown(body, titles), env)
+    image_policy = "; img-src data:" if env.get("jotline_embedded") else ""
     return ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n"
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
+            f"style-src 'unsafe-inline'{image_policy}\">\n"
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f"<title>{html.escape(title)}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n{content}</body>\n</html>\n")
 
@@ -282,10 +314,10 @@ def converters(fmt: str, page: Path, work: Path):
             "--convert-to", filters[fmt], "--outdir", str(work / "office"), str(page)], TIMEOUT_SECONDS
 
 
-def export_bytes(title: str, body: str, fmt: str, titles: dict[str, str] | None = None) -> bytes:
+def export_bytes(title: str, body: str, fmt: str, titles: dict[str, str] | None = None, images=None) -> bytes:
     if fmt == "markdown":
         return body.encode("utf-8")
-    page_text = render_html(title, body, titles)
+    page_text = render_html(title, body, titles, images)
     if fmt == "html":
         return page_text.encode("utf-8")
     with tempfile.TemporaryDirectory(prefix="jotline-export-", ignore_cleanup_errors=True) as folder:
@@ -349,6 +381,34 @@ def write_export(target: Path, data: bytes, *, force: bool = False) -> Path:
         except FileNotFoundError:
             pass
     return target
+
+
+def carry_attachments(vault, body: str, fmt: str, target: Path) -> str:
+    """Put the files a note links to beside its export, and say so in a sentence (empty when there are none).
+
+    Markdown keeps its ``attachments/…`` links, so every linked file is copied
+    into an ``attachments`` folder next to the export. An HTML page already
+    holds its images, so only the other files are copied. Word and PDF hold
+    their images and cannot carry files.
+    """
+    from .attachments import FOLDER, IMAGE_TYPES, copy_into, linked_names
+
+    names = linked_names(body)
+    if fmt != "markdown":
+        names = [name for name in names if Path(name).suffix.lower() not in IMAGE_TYPES]
+    if not names:
+        return ""
+    if fmt in BINARY:
+        return (f"{len(names)} attached file{'s are' if len(names) != 1 else ' is'} linked but not included in "
+                f"{FORMAT_NAMES[fmt]}; export Markdown or HTML to take them along")
+    copied, missing = copy_into(vault, names, target.expanduser().parent)
+    parts = []
+    if copied:
+        parts.append(f"{copied} attachment{'s' if copied != 1 else ''} in {target.expanduser().parent / FOLDER}")
+    if missing:
+        parts.append(f"{len(missing)} could not be copied ({', '.join(missing[:3])}"
+                     f"{'…' if len(missing) > 3 else ''})")
+    return "; ".join(parts)
 
 
 def suggested_name(title: str, fmt: str) -> str:

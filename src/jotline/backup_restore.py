@@ -8,6 +8,7 @@ from uuid import uuid4
 import zipfile
 import zlib
 
+from .attachments import FOLDER as ATTACHMENTS, MAX_ATTACHMENT_BYTES, NAME as ATTACHMENT_NAME
 from .filesystem import FileSignature, fs as os, pin_ancestors, rename_noreplace
 from .history import MAX_BACKUP_BYTES, MAX_BACKUP_ENTRIES, MAX_MANIFEST_BYTES
 from .limits import MAX_NOTE_BYTES, MAX_SETTINGS_BYTES
@@ -31,12 +32,13 @@ class BackupPreview:
     key: bool
     skipped: int
     examples: tuple[str, ...]
+    attachments: int = 0
 
     def describe(self) -> str:
         lines = [
             f"Backup: {terminal_text(self.source)}",
             f"Created: {terminal_text(self.created)}",
-            f"Markdown notes: {self.notes} · Templates: {self.templates}",
+            f"Markdown notes: {self.notes} · Templates: {self.templates} · Attachments: {self.attachments}",
             f"Settings: {'included' if self.settings else 'not included'}",
             f"Encryption key: {'included (passphrase still required)' if self.key else 'not included'}",
             f"Skipped when backed up: {self.skipped}",
@@ -90,6 +92,8 @@ def _entries(archive: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
             limit = MAX_SETTINGS_BYTES
         elif name.endswith(".md") and (len(parts) == 1 or (len(parts) == 2 and parts[0] == TEMPLATES)):
             limit = MAX_NOTE_BYTES
+        elif len(parts) == 2 and parts[0] == ATTACHMENTS and ATTACHMENT_NAME.fullmatch(parts[1]):
+            limit = MAX_ATTACHMENT_BYTES
         else:
             raise ValueError(f"Unsupported backup entry: {name!r}")
         if info.file_size > limit:
@@ -124,11 +128,16 @@ def preview_backup(path: Path) -> BackupPreview:
         if (not isinstance(manifest, dict) or not isinstance(manifest.get("created"), str)
                 or not isinstance(manifest.get("scope"), str) or not isinstance(manifest.get("skipped"), list)):
             raise ValueError("Jotline backup manifest is incomplete")
-        notes = templates = 0
+        notes = templates = attachments = 0
         for name, info in entries.items():
             if name == MANIFEST:
                 continue
-            _read_member(archive, info).decode("utf-8")
+            data = _read_member(archive, info)
+            if name.startswith(ATTACHMENTS + "/"):
+                # Any bytes at all; everything else in a backup is text.
+                attachments += 1
+                continue
+            data.decode("utf-8")
             if name.endswith(".md"):
                 if "/" in name:
                     templates += 1
@@ -144,7 +153,7 @@ def preview_backup(path: Path) -> BackupPreview:
         for entry in skipped[:5]
     )
     return BackupPreview(source, signature, manifest["created"][:80], notes, templates,
-                         SETTINGS in entries, KEY in entries, len(skipped), examples)
+                         SETTINGS in entries, KEY in entries, len(skipped), examples, attachments)
 
 
 @contextmanager
@@ -205,19 +214,21 @@ def restore_backup(preview: BackupPreview, path: Path, active_vault: Path) -> Pa
             undo.callback(os.rmdir, temporary, dir_fd=parent)
             root = os.open(temporary, DIR_FLAGS, dir_fd=parent)
             handles.callback(os.close, root)
-            template_dir = None
+            subfolders: dict[str, int] = {}
             for name, info in entries.items():
                 if name == MANIFEST:
                     continue
                 data = _read_member(archive, info)
                 folder, filename = root, name
                 if "/" in name:
-                    if template_dir is None:
-                        os.mkdir(TEMPLATES, 0o700, dir_fd=root)
-                        undo.callback(os.rmdir, TEMPLATES, dir_fd=root)
-                        template_dir = os.open(TEMPLATES, DIR_FLAGS, dir_fd=root)
-                        handles.callback(os.close, template_dir)
-                    folder, filename = template_dir, name.split("/")[1]
+                    # _entries allows exactly two subfolders: templates and attachments.
+                    parent_name, filename = name.split("/")
+                    if parent_name not in subfolders:
+                        os.mkdir(parent_name, 0o700, dir_fd=root)
+                        undo.callback(os.rmdir, parent_name, dir_fd=root)
+                        subfolders[parent_name] = os.open(parent_name, DIR_FLAGS, dir_fd=root)
+                        handles.callback(os.close, subfolders[parent_name])
+                    folder = subfolders[parent_name]
                 file = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                0o600, dir_fd=folder)
                 undo.callback(os.unlink, filename, dir_fd=folder)
@@ -225,8 +236,8 @@ def restore_backup(preview: BackupPreview, path: Path, active_vault: Path) -> Pa
                     stream.write(data)
                     stream.flush()
                     os.fsync(stream.fileno())
-            if template_dir is not None:
-                os.fsync(template_dir)
+            for subfolder in subfolders.values():
+                os.fsync(subfolder)
             os.fsync(root)
             if _signature(fd) != signature:
                 raise ValueError("Backup changed during restore; preview it again")

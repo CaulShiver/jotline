@@ -29,6 +29,10 @@ choose another.
   the filename. See [your vault](vault.md#what-is-in-the-folder).
 - **Calendar weeks start on Sunday:** the daily log calendar starts its weeks on
   Monday unless this is on.
+- **Pasting an image file's path attaches the image:** on by default. A terminal
+  pastes a dropped file as its path; when that path is an image, Jotline copies
+  it into the vault and inserts the link. Off, the path pastes as text. See
+  [attachments](vault.md#attachments).
 - **Autosave:** an interval from 0.2 to 5 seconds.
 - **Daily template:** your own Markdown structure for new daily logs. `{{date}}`
   inserts the date. Existing daily logs are never replaced when the template

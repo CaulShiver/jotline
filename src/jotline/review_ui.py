@@ -7,7 +7,9 @@ from pathlib import Path
 from textual.containers import VerticalScroll
 from textual.widgets import Input, Markdown
 
-from .export import FORMAT_NAMES, ExportError, export_bytes, printable_markdown, suggested_name, write_export
+from .attachments import linked_names
+from .export import (FORMAT_NAMES, ExportError, carry_attachments, export_bytes, image_embedder,
+                     printable_markdown, suggested_name, write_export)
 from .headings import heading_choices, heading_index
 from .markdown_editor import MarkdownEditor
 from .messages import failed
@@ -217,11 +219,14 @@ class Review:
 
         def export() -> None:
             try:
-                written = write_export(target, export_bytes(title, body, fmt, titles))
+                images = image_embedder(self.vault) if fmt != "markdown" and linked_names(body) else None
+                written = write_export(target, export_bytes(title, body, fmt, titles, images))
+                carried = carry_attachments(self.vault, body, fmt, written)
             except (OSError, ExportError) as error:
                 self.call_from_thread(self.notify, failed("Export failed", error), severity="error", timeout=12)
             else:
-                self.call_from_thread(self.notify, f"Exported to {written}", timeout=10)
+                self.call_from_thread(self.notify, f"Exported to {written}" + (f" · {carried}" if carried else ""),
+                                      timeout=10)
 
         self.run_worker(export, thread=True, group="export")
 
