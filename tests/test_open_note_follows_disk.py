@@ -106,3 +106,15 @@ async def test_nothing_reloads_under_a_dialog(tmp_path):
         app.poll_open_note()
         await pilot.pause()
         assert app.editor().text.endswith('later')
+
+
+async def test_a_poll_that_fires_while_the_app_closes_does_nothing(tmp_path):
+    app = Jotline(Vault(tmp_path))
+    async with app.run_test(size=(110, 34)) as pilot:
+        await saved_note(app, pilot, 'first')
+        Vault(tmp_path).append_note(app.current.id, 'added from the shell', 'default')
+        # Closing removes the widgets before it stops the timers, so a poll
+        # can tick once more with nothing on the screen.
+        await app.screen.remove_children()
+        app.poll_visible_notes()
+        app.poll_open_note()
