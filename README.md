@@ -135,13 +135,14 @@ Save conflicts, recovery copies and sync are covered in
 | Guide | What it covers |
 | --- | --- |
 | [Keyboard](docs/keyboard.md) | Every default key, the search box, rebinding, terminal caveats (Ctrl+,, Option-as-Meta, tmux) |
+| [Vim keys](docs/vim.md) | The optional Vim-style editor keys: modes, motions, operators, text objects, what is left out |
 | [Writing and review](docs/writing.md) | The everyday loop, links, tasks, find and replace, templates, `$EDITOR` |
 | [Markdown editing](docs/markdown.md) | Formatting, lists, preview, and the outliner |
 | [Find your way around](docs/navigation.md) | Sidebar, search syntax, saved views, tags and workspaces |
 | [Settings](docs/settings.md) | Themes, editor, layout, autosave, daily template |
 | [Jotline from the shell](docs/shell.md) | Every command, global options, scripts, completion, environment variables |
 | [Quick capture](docs/quick-capture.md) | The capture editor, desktop hotkeys, `JOTLINE_TERMINAL` |
-| [Your vault](docs/vault.md) | Location, files, durability, history, backups, encryption |
+| [Your vault](docs/vault.md) | Location, files, durability, history, backups, attachments, encryption |
 | [Importing and recovering](docs/import-recovery.md) | Files, folders, Drafts exports, save conflicts |
 | [Sync](docs/sync.md) | Git or Syncthing with your own remote |
 | [Local actions](docs/actions.md) | Recipes, the builder, sharing, `jotline run` |
@@ -153,8 +154,9 @@ Save conflicts, recovery copies and sync are covered in
 
 Version 0.9.12 is an early release: Markdown source editing, an inline outliner,
 rendered preview, configurable local actions, and guided import and recovery.
-See [CHANGELOG.md](CHANGELOG.md) and [ROADMAP.md](ROADMAP.md). Full Vim
-emulation, cloud sync, plugins and dictation remain future work. IME composition
+See [CHANGELOG.md](CHANGELOG.md) and [ROADMAP.md](ROADMAP.md). The editor has
+optional [Vim keys](docs/vim.md) covering the common core; named registers,
+macros and `:` commands, cloud sync, plugins and dictation remain future work. IME composition
 and screen readers need filled [native reports](docs/terminal-reports/) for 1.0;
 see the [terminal and accessibility checklist](docs/terminal-testing.md) and
 [release verification](docs/release-verification.md) for what is tested.

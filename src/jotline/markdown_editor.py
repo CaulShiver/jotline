@@ -689,6 +689,8 @@ class MarkdownEditor(TextArea):
     # subclass __init__ could run, so these must exist on the class.
     markdown_highlighting = True
     smart_lists = True
+    # Vim-style key state, or None when the setting is off. See vim.py.
+    vim = None
     _pending_edit: Edit | None = None
     # Fence state of the current highlight map; None when the map is not built.
     _fenced: set[int] | None = None
@@ -871,7 +873,25 @@ class MarkdownEditor(TextArea):
             event.stop()
             event.prevent_default()
 
+    def set_vim(self, enabled: bool) -> None:
+        """Turn Vim-style keys on or off for this editor. Off, the editor is exactly as before."""
+        if enabled and self.vim is None:
+            from .vim import Vim
+            self.vim = Vim(self)
+        elif not enabled:
+            self.vim = None
+
+    def load_text(self, text: str) -> None:
+        super().load_text(text)
+        if self.vim is not None:
+            self.vim.reset()
+
     async def _on_key(self, event: events.Key) -> None:
+        if self.vim is not None and self.vim.handle(event):
+            event.stop()
+            event.prevent_default()
+            self._restart_blink()
+            return
         if not self.read_only and self.tab_behavior == "indent" and event.key in ("tab", "shift+tab"):
             row, _ = self.cursor_location
             if (event.key == "shift+tab" or not self.selection.is_empty

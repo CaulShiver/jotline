@@ -33,6 +33,9 @@ choose another.
   pastes a dropped file as its path; when that path is an image, Jotline copies
   it into the vault and inserts the link. Off, the path pastes as text. See
   [attachments](vault.md#attachments).
+- **Vim keys in the editor:** off by default. On, the note editor has Vim's
+  normal, insert and visual modes; Jotline's own shortcuts keep working in all
+  of them. See [Vim keys](vim.md).
 - **Autosave:** an interval from 0.2 to 5 seconds.
 - **Daily template:** your own Markdown structure for new daily logs. `{{date}}`
   inserts the date. Existing daily logs are never replaced when the template

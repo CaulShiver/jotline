@@ -343,6 +343,7 @@ class Jotline(App):
         editor.show_line_numbers = settings.line_numbers
         editor.highlight_cursor_line = settings.highlight_line
         editor.set_markdown_options(highlighting=settings.markdown_highlighting, smart_lists=settings.smart_lists)
+        editor.set_vim(settings.vim_keys)
         self.query_one('#sidebar').styles.width = settings.sidebar_width
         self.set_focus_mode(settings.focus_on_start if startup else self.focused_writing)
 
@@ -852,6 +853,8 @@ class Jotline(App):
         self._status_message = message
         words, _tags = self.note_summary()
         details = f"{message}  ·  {words} words"
+        if (vim := self.editor().vim) is not None:
+            details = f"{vim.label}  ·  {details}"
         if self.inbox_capture_count:
             details += f"  ·  {self.inbox_capture_count} inbox"
         if self.compact_layout:
@@ -863,6 +866,10 @@ class Jotline(App):
                 details += "  ·  encrypted"
 
         self.query_one("#status", Static).update(details)
+
+    def vim_changed(self) -> None:
+        """The editor's Vim mode or pending command changed; the status line shows both."""
+        self.status(self._status_message)
 
     def save_current(self, *, explicit: bool = False) -> bool:
         # An inline Changed message may still be queued when a navigation or
