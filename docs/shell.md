@@ -209,6 +209,7 @@ due date with `due:2026-09-20`, or the `📅 2026-09-20` form some other apps us
 ```sh
 jotline tasks                      # open tasks in this workspace, dated ones first
 jotline tasks '#coaching' --due today
+jotline tasks --due week           # overdue, today and the next seven days
 jotline tasks --done --json
 jotline done 3f9a8c21:4            # check off the task on line 4 of that note
 jotline done 3f9a8c21:4 --undo
@@ -216,7 +217,10 @@ jotline done 3f9a8c21:4 --undo
 
 Each line shows `NOTE:LINE`, the checkbox, the due date (or `-`), the task and
 the note's title. Line numbers move when a note is edited, so list tasks again
-before `done`; it refuses a line that is no longer a task. Tasks in the trash and
+before `done`; it refuses a line that is no longer a task. `--due` takes a date,
+`today`, `tomorrow` or `week`. Ticking a [task that repeats](writing.md#tasks-that-repeat)
+prints a second line, `[ ]` and the next task, which now sits on the line you
+named; `--json` output carries each task's rule as `repeat`. Tasks in the trash and
 inside fenced code blocks are ignored. Tasks in locked encrypted notes are left
 out with a warning; pass `--unlock` to include them.
 

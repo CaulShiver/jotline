@@ -51,7 +51,7 @@ from .links import connection_mark
 from .settings import SORT_ORDERS, Settings, action_dicts
 from .store import (COLLECTIONS, OTHER_WORKSPACE, Note, Vault, parse_calendar_date, read_regular_file, tagged_body,
                     validate_workspace)
-from .tasks import due_limit, gather, parse_reference, set_done, short_ids
+from .tasks import due_limit, gather, next_task_message, parse_reference, short_ids, tick
 
 
 def doctor_report(vault: Vault, settings_warning: str) -> dict[str, object]:
@@ -555,7 +555,7 @@ def build_parser() -> argparse.ArgumentParser:
     tasks.add_argument("query", nargs="?", default="", help="Only notes matching this search, such as #work")
     tasks.add_argument("--done", action="store_true", help="Include completed tasks")
     tasks.add_argument("--due", type=due_argument, metavar="DATE",
-                       help="Only tasks due on or before DATE (YYYY-MM-DD or today)")
+                       help="Only tasks due on or before DATE (YYYY-MM-DD, today, tomorrow or week)")
     tasks.add_argument("--json", action="store_true", help="Print tasks as JSON")
     stats = add_command("stats", help="Print workspace counts without note bodies")
     stats.add_argument("--json", action="store_true", help="Print counts as JSON")
@@ -1064,7 +1064,7 @@ def run_tasks(run: Invocation) -> None:
     found = gather(notes, include_done=args.done, due_by=args.due)
     if args.json:
         print(json.dumps([dict(note=task.note_id, line=task.line, text=task.text, done=task.done,
-                               due=task.due, title=task.note_title) for task in found], ensure_ascii=True))
+                               due=task.due, title=task.note_title, repeat=task.repeat) for task in found], ensure_ascii=True))
     else:
         prefixes = short_ids(note.id for note in vault.notes())
         for task in found:
@@ -1090,11 +1090,16 @@ def run_done(run: Invocation) -> None:
     checked = {}
 
     def check(body: str) -> str:
-        updated, checked["task"] = set_done(body, line, not args.undo)
-        return updated
+        checked["ticked"] = tick(body, line, not args.undo)
+        return checked["ticked"].body
 
     vault.update_body(note_id, run.workspace, check)
-    print(("[ ]" if args.undo else "[x]") + "\t" + terminal_text(checked["task"].text))
+    ticked = checked["ticked"]
+    print(("[ ]" if args.undo else "[x]") + "\t" + terminal_text(ticked.task.text))
+    if ticked.following:
+        # The next one took this line, so the same reference names it.
+        print("[ ]\t" + terminal_text(ticked.following.text))
+        interactive_note(next_task_message(ticked.following))
 
 
 def run_sealing(run: Invocation) -> None:

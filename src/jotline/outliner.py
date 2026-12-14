@@ -13,6 +13,7 @@ from uuid import uuid4
 from markdown_it import MarkdownIt
 
 from .markdown_editor import list_item
+from .tasks import DONE, next_occurrence, repeat_rule
 
 PARSER = MarkdownIt('commonmark', {'maxNesting': 256}).disable('inline')
 ANCHOR = re.compile(r'(?:^|\s)\^([a-zA-Z0-9-]+)\s*$')
@@ -463,12 +464,23 @@ class Outline:
         return new
 
     def toggle_task(self, block: Block) -> None:
+        """Tick, untick or start a task. Ticking a repeating task adds the next one above it."""
         self.bullet(block)
         content = block.content
         match = re.match(r'^\[([ xX])\](?: |$)', content)
-        content = (('[x] ' if match[1] == ' ' else '[ ] ') + content[match.end():]
-                   if match else '[ ] ' + content)
-        block.set_content(content)
+        if not match:
+            block.set_content('[ ] ' + content)
+            return
+        first, newline, rest = content[match.end():].partition('\n')
+        if match[1] == ' ':
+            if repeats := next_occurrence(first):
+                first, upcoming = repeats
+                self.add_after(block, '[ ] ' + upcoming, before=True)
+            block.set_content('[x] ' + first + newline + rest)
+        else:
+            if repeat_rule(first):
+                first = DONE.sub('', first)
+            block.set_content('[ ] ' + first + newline + rest)
 
     def selected_roots(self, selected: set[str]) -> list[Block]:
         roots = []

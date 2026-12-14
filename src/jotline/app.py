@@ -47,6 +47,7 @@ from .settings import HOTKEY_ACTIONS, YIELDING_HOTKEYS, Settings, VIEW_COLLECTIO
 from .store import (COLLECTIONS, EDIT_LIMIT_BYTES, ConflictError, Note, Vault, daily_date_from_id,
                     is_daily_id, parse_calendar_date, tagged_body, validate_workspace)
 from .sync import sync_guide
+from .tasks import next_task_message
 from .templates import GUIDE, REVIEW, TEMPLATE_ENCRYPTED, Templates
 from .terminal import terminal_text
 from .themes import CURSOR_LINE_CSS, register_themes
@@ -1527,8 +1528,10 @@ class Jotline(App):
         if isinstance(self.screen, OutlinerScreen):
             self.screen.action_task()
             return
-        self.editor().toggle_task_line()
+        following = self.editor().toggle_task_line()
         self.capture_current_buffer()
+        if following:
+            self.notify(next_task_message(following))
 
     def action_toggle_task(self) -> None:
         self.toggle_task()

@@ -26,7 +26,7 @@ from textual.widgets.text_area import Edit, TextAreaTheme
 from .limits import EDIT_LIMIT_BYTES, MAX_NOTE_BYTES
 from .messages import megabytes
 from .store import LINK as WIKI, TAG
-from .tasks import FENCE, TASK, closes_fence, code_spans, fenced_rows, opens_fence, set_done
+from .tasks import FENCE, TASK, Task, closes_fence, code_spans, fenced_rows, opens_fence, tick
 
 # Above this size the editor stays plain so typing never waits on highlighting.
 HIGHLIGHT_MAX_CHARS = 512 * 1024
@@ -977,16 +977,23 @@ class MarkdownEditor(TextArea):
         self.move_cursor(end, select=True, center=True)
         return ordinal, total
 
-    def toggle_task_line(self) -> None:
-        """Check, uncheck, or create a task on the current line using the canonical task pattern."""
-        row, _ = self.cursor_location
+    def toggle_task_line(self) -> Task | None:
+        """Check, uncheck, or create a task on the current line using the canonical task pattern.
+
+        Ticking a repeating task writes the next one on the line above and
+        returns it; the cursor stays on the line that was ticked.
+        """
+        row, column = self.cursor_location
         line = self.document.get_line(row)
         if match := TASK.fullmatch(line):
-            updated, _ = set_done(line + "\n", 1, match["mark"] == " ")
-            self.replace(updated.splitlines()[0], (row, 0), (row, len(line)))
-            return
+            ticked = tick(line + "\n", 1, match["mark"] == " ")
+            self.replace(ticked.body.removesuffix("\n"), (row, 0), (row, len(line)))
+            if ticked.following:
+                self.move_cursor((row + 1, min(column, len(self.document.get_line(row + 1)))))
+            return ticked.following
         updated = toggle_lines([line], "task")[0]
         self.replace(updated, (row, 0), (row, len(line)))
+        return None
 
     BLOCK_STYLES = {"heading": "h2", "list": "bullet", "numbered": "numbered", "task": "task", "quote": "quote",
                     **{f"h{level}": f"h{level}" for level in range(1, 7)}}

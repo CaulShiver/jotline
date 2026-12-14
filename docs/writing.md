@@ -58,12 +58,46 @@ linked as "buy milk", "quote" and "Bold". The file is unchanged.
 Write `- [ ] Call the plumber due:2026-10-03` anywhere. `Ctrl+L` toggles the
 task on the current line. **Open tasks across notes** lists every open task,
 dated ones first, and jumps to the one you pick; **Open tasks due today or
-overdue** narrows it to what is owed now; **Tick off a task** checks one off
+overdue** narrows it to what is owed now; **Upcoming tasks** adds the next
+seven days and says which day each one falls on; **Tick off a task** checks one off
 without opening its note. If that note changed on disk while the picker was
 open, Jotline refreshes the list without checking anything off.
 The shell gives the same answers with `jotline tasks`,
 `jotline tasks --due today` and `jotline done NOTE:LINE` ([details](shell.md#tasks)).
 Obsidian's 📅 due marker is understood alongside `due:`.
+
+### Tasks that repeat
+
+Add `every:` and an interval to a task and it comes back when you tick it:
+
+```markdown
+- [ ] Water the plants every:3days
+- [ ] Pay rent due:2027-01-01 every:month
+- [ ] Standup notes every:weekday
+- [ ] Call Sam every:monday
+- [ ] Change the filter after:2weeks
+```
+
+Ticking it, with `Ctrl+L`, **Tick off a task**, the outliner or `jotline done`,
+marks the line done with the day (`done:2026-12-14`) and writes the next open
+task on the line above with its new due date. Nothing else on the line changes.
+
+| You write | The next one is due |
+| --- | --- |
+| `every:day`, `every:3days`, `every:3d` | That many days after this one was due |
+| `every:week`, `every:2weeks`, `every:2w` | That many weeks after |
+| `every:month`, `every:year` | The same day of the next month or year, or its last day when it has no such day |
+| `every:weekday` | The next Monday to Friday |
+| `every:monday` (or `every:mon`, any day) | The next such day, never the same day |
+| `after:2weeks` (any interval) | Counted from the day you tick it, not from the due date |
+
+A task with no due date counts from the day you tick it and gains a `due:`.
+Unticking a repeating task removes its `done:` day; the task that came after it
+stays, so delete that line if you did not mean it. Obsidian's
+`🔁 every week`, `🔁 every 2 months`, `🔁 every Sunday` and `… when done` are read
+the same way and stay in the emoji form, with `✅` for the done day. Other
+Obsidian rules, such as `every month on the 1st`, are not read: the task is
+ticked once and does not come back.
 
 ## Find and replace in a note
 

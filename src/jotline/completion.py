@@ -32,6 +32,8 @@ def value_kind(action: argparse.Action) -> str:
         return "words:" + " ".join(ENCODINGS)
     if action.dest == "date":
         return "words:today yesterday"
+    if action.dest == "due":
+        return "words:today tomorrow week"
     return OPTION_KINDS.get(action.dest, "none")
 
 
