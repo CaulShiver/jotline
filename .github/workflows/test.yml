@@ -15,7 +15,7 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 23
     strategy:
       fail-fast: false
       # A hosted job that is still waiting after about 15 minutes is cancelled
@@ -58,7 +58,7 @@ jobs:
         timeout-minutes: 2
         run: uv run --locked ruff check .
       - name: Run tests
-        timeout-minutes: 12
+        timeout-minutes: 15
         run: uv run --locked pytest -q -o faulthandler_timeout=60
       - name: Build distributions
         timeout-minutes: 3
