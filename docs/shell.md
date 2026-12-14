@@ -131,6 +131,36 @@ At a terminal, capture confirms in words: `Saved to inbox: <title> (<short id>)`
 or `Added to daily log <date>`. Piped or redirected, it prints only the note ID,
 for scripts.
 
+### Clip a web page
+
+```sh
+jotline capture --url https://example.org/article
+jotline capture --url example.org/article "Why I kept this"
+```
+
+`capture --url ADDRESS` fetches that page once and saves a new note in your
+default collection: the page title as the heading, a `Source:` line with the
+address, a `Clipped:` date, any text you gave as your own comment, then the
+page's readable text as Markdown. Headings, paragraphs, lists, quotes, code,
+links and tables are kept; scripts, styles, navigation, footers, forms and
+frames are dropped. When the page marks its `<main>` or `<article>`, only that
+part is kept. The same thing is in the app as `Ctrl+P` → **Clip a web page into
+a new note…**.
+
+This is the only Jotline command that uses the network, and it contacts only
+the address you give, plus any web address that one redirects to (five
+redirects at most). The request sends no cookie and nothing about your vault. A
+proxy named in `HTTPS_PROXY` is used, as other command line tools do. Nothing
+is fetched at start-up, in the background or on a timer.
+
+A clip is plain text you did not write, so Jotline treats it that way. A
+`#word`, a `[[link]]` or a task box in the page is escaped with a backslash, so
+a page cannot tag itself, link to your notes or add to your task list. Images
+are kept as their caption and address, not downloaded. The page must be HTML or
+plain text, at most 5 MB, and answer within 15 seconds; a page that only shows
+its text after running JavaScript clips as empty and is reported, not saved.
+`--url` cannot be combined with `--daily`.
+
 `append` and `prepend` put the text on its own line: when it would otherwise run
 into the note, they add one line break in the note's newline style. Pass
 `--no-newline` to join the text exactly as supplied.

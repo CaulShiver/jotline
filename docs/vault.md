@@ -2,7 +2,9 @@
 
 A vault is one folder of plain Markdown files. Jotline has no account,
 telemetry, hosted backend or database, and needs no network at runtime. Only
-the source code is published to GitHub; your notes stay on your computer.
+the source code is published to GitHub; your notes stay on your computer. The
+one command that opens a connection is [clipping a web page](shell.md#clip-a-web-page),
+and only to the address you give it.
 
 ## Where notes live
 

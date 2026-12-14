@@ -145,6 +145,10 @@ selected so you can shorten the replacement and retry.
   scoped to the workspace.
 - **Extract selection to new note** saves the selection as an inbox note and
   leaves a `[[id|title]]` link. Undo reverses the replacement in the source.
+- **Clip a web page into a new note…** asks for an address, fetches that page
+  once and saves its readable text to the inbox with its source link. It is the
+  only command that uses the network; see
+  [clip a web page](shell.md#clip-a-web-page).
 - **Insert template at cursor** and **Insert note text at cursor** replace the
   selection or insert at the cursor. Type `;;` for template snippets; arrows and
   Enter choose, Escape cancels.

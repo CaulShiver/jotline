@@ -64,7 +64,8 @@ in backups.
 Press **Ctrl+T** to browse tags and note counts in the current workspace. Pick a
 tag to filter notes, or use **Ctrl+P → Add tags to this note** to append tags such
 as `#work #ideas #project/topic`. Tags are case-insensitive, can be nested, and
-stay in the Markdown body, so edit or remove them in the note itself.
+stay in the Markdown body, so edit or remove them in the note itself. A
+backslash in front, as in `issue \#42`, keeps the word from being a tag.
 
 **Ctrl+P → Switch workspace** switches or creates a workspace, such as `work`,
 `personal` or `research`. It has no default key, so Ctrl+W stays delete-word

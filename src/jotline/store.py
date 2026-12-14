@@ -56,7 +56,8 @@ OTHER_WORKSPACE = "Note is in another workspace; pass --workspace NAME"
 
 # Start with the literal marker so the regex engine can skip directly to '#'.
 # The two-character lookbehind then rejects the same word/# prefixes as before.
-TAG = re.compile(r"#(?<![\w#]#)([\w][\w/-]*)", re.UNICODE)
+# A backslash makes the hash literal, as it does in Markdown: `\#1` is not a tag.
+TAG = re.compile(r"#(?<![\w#\\]#)([\w][\w/-]*)", re.UNICODE)
 # Leading heading, quote, list and task markers, and emphasis wrapping a whole title.
 TITLE_MARKER = re.compile(r"(?:#+|>|[-*+](?=\s|$)|\d{1,9}[.)](?=\s)|\[[ xX]\](?=\s|$))\s*")
 TITLE_WRAP = re.compile(r"(\*\*|__|~~|[*_`])(?=\S)(.+?)(?<=\S)\1")

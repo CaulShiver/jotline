@@ -46,7 +46,7 @@ from .external_editor import ENCRYPTED, NO_EDITOR, UNSAVED, configured_editor, r
 from .filename_migration import migrate_filenames
 from .fuzzy import match as fuzzy_match
 from .importing import apply_import, preview_import
-from .limits import MAX_NOTE_BYTES
+from .limits import EDIT_LIMIT_BYTES, MAX_NOTE_BYTES
 from .links import connection_mark, unlinked_mentions
 from .settings import SORT_ORDERS, Settings, action_dicts
 from .store import (COLLECTIONS, OTHER_WORKSPACE, Note, Vault, parse_calendar_date, read_regular_file, tagged_body,
@@ -448,7 +448,8 @@ Run jotline COMMAND --help for a command's own options.
 Copy the vault with Git or Syncthing; jotline doctor points at the recipe."""
 
 CAPTURE_DESCRIPTION = ("Save text as a new note in your default collection, or add it to a daily log with --daily. "
-                       "With no text, piped stdin is read; at a terminal with nothing piped, a small editor opens.")
+                       "With no text, piped stdin is read; at a terminal with nothing piped, a small editor opens. "
+                       "--url ADDRESS fetches that web page once and saves its readable text instead.")
 
 
 def add_global_options(container, *, defaults: bool) -> None:
@@ -492,6 +493,9 @@ def build_parser() -> argparse.ArgumentParser:
     capture.add_argument("--daily", action="store_true", help="Append to a daily log (today, or --date)")
     capture.add_argument("--date", type=calendar_date_argument, metavar="DATE",
                          help="Daily log date (YYYY-MM-DD, today, or yesterday); requires --daily")
+    capture.add_argument("--url", metavar="ADDRESS",
+                         help="Fetch this web page once and save its readable text as a note; "
+                              "any TEXT becomes your comment above it")
     add_encoding_options(capture)
     listing = add_command("list", aliases=["search"], help="Find notes")
     listing.add_argument("query", nargs="?", default="")
@@ -664,6 +668,9 @@ def run_capture(run: Invocation) -> None:
     args, vault, settings = run.args, run.vault, run.settings
     if args.date is not None and not args.daily:
         run.parser.error("--date is only used with --daily")
+    if args.url is not None:
+        run_clip(run)
+        return
     when = args.date or date.today()
     if args.daily and vault.has_key() and vault.daily(settings.daily_template, run.workspace, when=when).locked:
         unlock_vault(vault)
@@ -684,6 +691,27 @@ def run_capture(run: Invocation) -> None:
         print(f"Added to daily log {when.isoformat()}")
     else:
         print(terminal_text(f"Saved to {note.collection}: {note.title} ({note.id[:8]})"))
+
+
+def run_clip(run: Invocation) -> None:
+    """`capture --url`: the one command that uses the network, and only for the address given."""
+    args = run.args
+    if args.daily:
+        run.parser.error("--url saves a new note; it cannot be combined with --daily")
+    # Imported here so an ordinary capture never loads the HTML parser or urllib.
+    from .clip import ClipError, fetch_page, note_body
+    try:
+        page = fetch_page(args.url)
+    except ClipError as error:
+        raise ValueError(str(error)) from None
+    body = note_body(page, " ".join(args.text))
+    if len(body.encode("utf-8")) > EDIT_LIMIT_BYTES:
+        raise ValueError("That page is too long to keep as one note. Nothing was clipped.")
+    note = save_new_note(run, body)
+    if not sys.stdout.isatty():
+        print(note.id)
+    else:
+        print(terminal_text(f"Clipped to {note.collection}: {note.title} ({note.id[:8]})"))
 
 
 def _import_jotline_file(run: Invocation) -> None:
