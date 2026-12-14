@@ -33,6 +33,9 @@ async def test_unsaved_text_is_never_replaced(tmp_path):
     app = Jotline(Vault(tmp_path))
     async with app.run_test(size=(110, 34)) as pilot:
         await saved_note(app, pilot, 'first')
+        # On a slow machine autosave would write ' mine' first, and then there
+        # is no unsaved text left to protect.
+        app.autosave_timer.stop()
         await pilot.press(*' mine')
         await pilot.pause()
         Vault(tmp_path).append_note(app.current.id, 'theirs', 'default')
