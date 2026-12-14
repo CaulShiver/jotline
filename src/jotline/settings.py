@@ -31,7 +31,8 @@ SORT_ORDERS = ('updated', 'created', 'title')
 VIEW_COLLECTIONS = ('all', 'starred', *COLLECTIONS)
 DEFAULT_COLLECTIONS = ('inbox', 'projects', 'areas', 'resources')
 BOOLEAN_SETTINGS = ('line_numbers', 'soft_wrap', 'highlight_line', 'markdown_highlighting', 'smart_lists',
-                    'focus_on_start', 'show_hints', 'outliner_on_start', 'readable_filenames')
+                    'focus_on_start', 'show_hints', 'outliner_on_start', 'readable_filenames',
+                    'week_starts_sunday')
 
 
 def theme_label(theme: str) -> str:
@@ -64,6 +65,7 @@ HOTKEY_ACTIONS = {
     "daily_previous": ("", "Previous daily log (optional)"),
     "daily_next": ("", "Next daily log (optional)"),
     "daily_date": ("", "Open daily log by date (optional)"),
+    "daily_calendar": ("", "Daily log calendar (optional)"),
     "extract_note": ("", "Extract selection to new note (optional)"),
     "process_inbox": ("", "Process next inbox note (optional)"),
     "external_editor": ("", "Edit this note in $EDITOR (optional)"),
@@ -184,6 +186,8 @@ class Settings:
     # Off by default, and turning it on does not rename files by itself.
     # On, the next real save of a plaintext generated note uses a title slug.
     readable_filenames: bool = False
+    # The daily log calendar starts its weeks on Monday unless this is on.
+    week_starts_sunday: bool = False
 
     active_workspace: str = "default"
     workspace_names: list[str] = field(default_factory=lambda: ["default"])

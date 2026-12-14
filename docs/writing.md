@@ -12,6 +12,10 @@ start.
    `- [ ] Follow up`. **Previous daily log**, **Next daily log** and **Open daily
    log by date** in the palette flip days (`YYYY-MM-DD`, `today` or
    `yesterday`); a missing day is created from your daily template.
+   **Daily log calendar** shows the month with a `•` on each day that has a
+   log. Arrows move by day and week, PgUp and PgDn by month, `T` returns to
+   today and Enter opens the day. The line under the grid says the selected
+   day in words, whether it has a log and how many tasks are due on it.
 3. **Connect.** Keep durable ideas in their own notes. Select a passage and run
    **Extract selection to new note** to leave a `[[link]]` behind. `Alt+K` (or
    **Show connections**) lists who links here and where this note points.

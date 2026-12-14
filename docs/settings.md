@@ -27,6 +27,8 @@ choose another.
   you to `jotline filenames migrate`, which shows a plan, asks in a terminal,
   and backs up before renaming. `jotline filenames revert` puts the ID back in
   the filename. See [your vault](vault.md#what-is-in-the-folder).
+- **Calendar weeks start on Sunday:** the daily log calendar starts its weeks on
+  Monday unless this is on.
 - **Autosave:** an interval from 0.2 to 5 seconds.
 - **Daily template:** your own Markdown structure for new daily logs. `{{date}}`
   inserts the date. Existing daily logs are never replaced when the template

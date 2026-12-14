@@ -113,7 +113,7 @@ reassigned, and these start unassigned so you can give them a key:
 - Every formatting command: bold, italic, strikethrough, inline code, heading,
   bullet, numbered and task lists, quote, code block, link, image, table,
   horizontal rule, indent and outdent lines
-- Previous daily log, next daily log, open daily log by date
+- Previous daily log, next daily log, open daily log by date, daily log calendar
 - Extract selection to new note, process next inbox note
 - Edit this note in `$EDITOR`
 - Back to previous note, switch workspace

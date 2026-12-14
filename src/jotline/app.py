@@ -22,6 +22,7 @@ from rich.text import Text
 from . import clipboard
 from .accessibility import A11Y_NOTES, COPY_NATIVE, COPY_REQUEST
 from .action_ui import ActionWorkflows
+from .calendar_ui import DailyCalendarCommands
 from .cli_doctor import doctor_report, format_doctor
 from . import crypto
 from .commands import Command, writing_group
@@ -1454,6 +1455,7 @@ class Jotline(App):
         if crypto.encryption_available(has_key=self.vault.has_key()):
             commands.extend(self.encryption_commands(Command))
         commands.extend(self.connect_commands(Command))
+        commands.extend(self.calendar_commands(Command))
         commands.extend([
             Command('resolve-conflict', 'Review external change and recover draft', self.show_recovery_dialog),
             Command('import-library', 'Import notes from file, folder or Drafts export', self.import_library),
@@ -1600,4 +1602,4 @@ class Jotline(App):
             self.load(self.vault.new(self.shortcut_text(body), workspace=self.workspace))
 
 _bind_capabilities(Jotline, Encryption, Review, RecoveryImport, BackupRecovery, ActionWorkflows, Views, Workflows,
-                   Connections)
+                   Connections, DailyCalendarCommands)
