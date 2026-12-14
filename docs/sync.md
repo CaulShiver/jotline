@@ -64,6 +64,10 @@ shows your unsaved on-screen draft and the version on disk.
 | **Save and open recovery copy** | Inbox recovery copy, then that copy is opened |
 | **Keep editing** (Esc) | Unsaved buffer stays; the file on disk is unchanged by Jotline |
 
+A synced change to the open note appears by itself when you have typed
+nothing since the last save, so the dialog above is only for the case where
+both sides changed.
+
 If the dialog was dismissed, **Review external change and recover draft**
 reopens it. Saving a recovery copy never overwrites the synced file. If
 recovery fails, the editor keeps your unsaved text.

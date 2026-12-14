@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from dataclasses import replace
 from datetime import date, timedelta
 import re
@@ -179,6 +180,8 @@ class Jotline(App):
         self._listed_query: str | None = None
         self._listed_rows: list[Row] | None = None
         self._listed_vault_stamp: tuple[int, int, int, int] | None = None
+        # The open note's file as last compared with the editor; None until the first poll.
+        self._open_note_stamp: tuple[int, int, int] | None = None
         self.inbox_capture_count = 0
         self.recent_note_ids = []
         self.note_positions = {}
@@ -259,6 +262,7 @@ class Jotline(App):
         self.status(self.shortcut_text("Type to capture · ctrl+p Quick start") if first_capture else "Ready")
         self.autosave_timer = self.set_interval(self.settings.autosave_seconds, self.autosave)
         self.set_interval(VAULT_POLL_SECONDS, self.poll_visible_notes)
+        self.set_interval(VAULT_POLL_SECONDS, self.poll_open_note)
         if self.initial_note is not None:
             self.collection = self.initial_note.collection
             self.load(self.initial_note)
@@ -455,6 +459,65 @@ class Jotline(App):
         stamp = self.vault.directory_stamp()
         if stamp is not None and stamp != self._listed_vault_stamp:
             self.refresh_notes(keep_selection=True)
+
+    def open_note_stamp(self) -> tuple[int, int, int] | None:
+        try:
+            info = os.stat(self.vault.file(self.current.id))
+        except (OSError, ValueError):
+            return None
+        return info.st_ino, info.st_size, info.st_mtime_ns
+
+    def poll_open_note(self) -> None:
+        """Follow the open note's file while nothing typed here is waiting to be saved.
+
+        A shell command in another pane, a sync tool or a pull can replace the
+        file under an open note. Left alone, the editor shows the old text and
+        the next save is a conflict. With no unsaved text there is nothing to
+        lose by showing the new file, so do that. Unsaved text is never
+        replaced: it keeps the conflict review that saving already gives.
+        """
+        if len(self.screen_stack) != 1 or self.current.original is None:
+            return
+        stamp = self.open_note_stamp()
+        if stamp == self._open_note_stamp:
+            return
+        if self.dirty or self.editor().text != self._editor_baseline:
+            return  # Compared again once the save has gone through.
+        self._open_note_stamp = stamp
+        if stamp is None:
+            self.status("File removed outside Jotline · your text is still here")
+            return
+        note_id = self.current.id
+        try:
+            note = self.vault.read(note_id)
+        except FileNotFoundError:
+            self._open_note_stamp = None
+            self.status("File removed outside Jotline · your text is still here")
+            return
+        except (OSError, ValueError) as error:
+            self.status("Changed on disk · could not be read · " + reason(error))
+            return
+        if note.original == self.current.original or note.locked:
+            return
+        if note.workspace != self.workspace:
+            self.status("Moved to another workspace outside Jotline")
+            return
+        self.show_disk_version(note)
+
+    def show_disk_version(self, note: Note) -> None:
+        """Replace the editor's text with the file's, keeping the cursor, the scroll and the focus."""
+        editor = self.editor()
+        (row, column), scroll = editor.cursor_location, editor.scroll_offset
+        self.current, self.dirty, self.last_error = note, False, ""
+        # A history is only valid for the text it was recorded against.
+        self.undo_stash.forget(note.id)
+        editor.load_text(note.body)
+        self._editor_baseline = editor.text
+        row = min(row, editor.document.line_count - 1)
+        editor.move_cursor((row, min(column, len(editor.document.get_line(row)))))
+        editor.scroll_to(scroll.x, scroll.y, animate=False)
+        self.status("Reloaded · changed on disk")
+        self.connections()
 
     def refresh_notes(self, *, keep_selection: bool = False) -> None:
         if self._search_timer is not None:
@@ -855,6 +918,7 @@ class Jotline(App):
             self.recent_note_ids = [self.current.id] + [key for key in self.recent_note_ids if key != self.current.id]
             self.recent_note_ids = self.recent_note_ids[:50]
         self.current, self.dirty, self.last_error = note, False, ""
+        self._open_note_stamp = None
         editor.load_text(note.body)
         self._editor_baseline = editor.text
         if note.encrypted or note.locked:

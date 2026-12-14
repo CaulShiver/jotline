@@ -76,6 +76,18 @@ notes with them.
   Simultaneous edits through an external editor or a sync provider are not a
   collaborative editing protocol.
 
+## Changes made outside Jotline
+
+The open note follows its file. When another program replaces it, such as
+`jotline append` in another pane, a Git pull or Syncthing, and you have no
+unsaved text, the editor shows the new text within about a second and the
+status line reads **Reloaded · changed on disk**. The cursor stays where it
+was. Undo history for that note starts again, because the old steps belonged to
+the old text. Jotline checks only while the writing page is in front; under a
+dialog or the outliner it waits until you are back.
+
+Unsaved text is never replaced. That case is a save conflict:
+
 ## Save conflicts
 
 When a note changed on disk while you had unsaved text, a comparison dialog
