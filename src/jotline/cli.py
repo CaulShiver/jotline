@@ -47,7 +47,7 @@ from .filename_migration import migrate_filenames
 from .fuzzy import match as fuzzy_match
 from .importing import apply_import, preview_import
 from .limits import MAX_NOTE_BYTES
-from .links import connection_mark
+from .links import connection_mark, unlinked_mentions
 from .settings import SORT_ORDERS, Settings, action_dicts
 from .store import (COLLECTIONS, OTHER_WORKSPACE, Note, Vault, parse_calendar_date, read_regular_file, tagged_body,
                     validate_workspace)
@@ -551,6 +551,8 @@ def build_parser() -> argparse.ArgumentParser:
     backlinks = add_command("backlinks", help="List notes that link here, and outgoing links")
     backlinks.add_argument("id", metavar="NOTE", help=NOTE_HELP)
     backlinks.add_argument("--json", action="store_true", help="Print connections as JSON")
+    backlinks.add_argument("--mentions", action="store_true",
+                           help="Also list notes that write this note's title without linking it")
     tasks = add_command("tasks", help="List open checkbox tasks across notes")
     tasks.add_argument("query", nargs="?", default="", help="Only notes matching this search, such as #work")
     tasks.add_argument("--done", action="store_true", help="Include completed tasks")
@@ -1175,18 +1177,23 @@ def run_workspaces(run: Invocation) -> None:
 def run_backlinks(run: Invocation) -> None:
     note = read_note_here(run, run.args.id)
     info = run.vault.connections(note)
+    mentions = (unlinked_mentions(note, run.vault.workspace_notes(note.workspace))
+                if run.args.mentions else [])
     if run.args.json:
-        print(json.dumps({
+        report = {
             "id": note.id,
             "title": note.title,
             "locked": info.locked,
             "incoming": [item.as_dict() for item in info.incoming],
             "outgoing": [item.as_dict() for item in info.outgoing],
-        }, ensure_ascii=True))
+        }
+        if run.args.mentions:
+            report["mentions"] = [item.as_dict() for item in mentions]
+        print(json.dumps(report, ensure_ascii=True))
     else:
         if info.locked:
             print("Encrypted note (locked). Unlock with --unlock to see outgoing links.")
-        if not info.incoming and not info.outgoing:
+        if not info.incoming and not info.outgoing and not mentions:
             print("No links yet")
         for item in info.incoming:
             print("\t".join(terminal_text(field) for field in
@@ -1195,6 +1202,9 @@ def run_backlinks(run: Invocation) -> None:
             print("\t".join(terminal_text(field) for field in
                             (connection_mark(item.status), item.note_id or item.target,
                              item.title or item.status, item.snippet)))
+        for item in mentions:
+            print("\t".join(terminal_text(field) for field in
+                            ("~", f"{item.note_id}:{item.line}", item.title, item.snippet)))
     report_warnings(run.vault)
 
 

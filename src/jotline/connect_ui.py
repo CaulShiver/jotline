@@ -6,17 +6,21 @@ from textual.widgets import Static
 
 from .headings import resolve_heading
 from .links import (
+    MENTION_MIN_LENGTH,
     LinkRef,
+    Mention,
     connection_mark,
     incoming_refs,
     index_link_targets,
+    link_mention,
     outgoing_refs,
     stabilize_wiki_target,
+    unlinked_mentions,
     wiki_link_at,
 )
 from .messages import failed, key_name
 from .modal import Palette
-from .store import wiki_link
+from .store import ConflictError, wiki_link
 
 
 class ConnectionsBar(Static):
@@ -37,6 +41,7 @@ class Connections:
             Command("follow", "Follow a link in this note", self.action_follow, "follow_link", group="everyday"),
             Command("backlinks", "Show connections", self.action_backlinks, "backlinks",
                     group="everyday"),
+            Command("mentions", "Unlinked mentions of this note", self.show_mentions),
         ]
 
     def cached_workspace_notes(self, notes=None, *, refresh: bool = False):
@@ -137,6 +142,12 @@ class Connections:
         if self.current.locked:
             self.notify("Encrypted note (locked). Unlock to see its outgoing links.")
         choices = self.connection_choices(incoming, outgoing)
+        # Scanned here, when the panel is asked for, and not on every keystroke
+        # like the counts in the bar: it reads every note in the workspace.
+        if mentions := self.current_mentions():
+            count = len(mentions)
+            choices.append(("mentions", f"~ {count} note{'' if count == 1 else 's'} mention"
+                                        f"{'s' if count == 1 else ''} this title without a link · Enter to review"))
         if not choices:
             self.notify("No links yet. Type [[ to connect this note, or insert a note link.")
             return
@@ -144,7 +155,9 @@ class Connections:
         def picked(key: str | None) -> None:
             if not key:
                 return
-            if key.startswith("create:"):
+            if key == "mentions":
+                self.show_mentions()
+            elif key.startswith("create:"):
                 self.create_from_link(key.removeprefix("create:"))
             elif key.startswith("open:"):
                 self.load_id(key.removeprefix("open:"))
@@ -152,6 +165,58 @@ class Connections:
                 self.follow_wiki_target(key.removeprefix("follow:"))
 
         self.push_screen(Palette(choices, "Connections"), picked)
+
+    def current_mentions(self) -> list[Mention]:
+        if self.current.locked or self.current.original is None:
+            return []
+        return unlinked_mentions(self.current, self.cached_workspace_notes(refresh=True))
+
+    def show_mentions(self) -> None:
+        """Notes that write this note's title out without linking it. Enter links the one chosen."""
+        if not self.save_current():
+            return
+        if self.current.original is None:
+            self.notify("Write something first. A note needs a title before other notes can mention it.")
+            return
+        if self.current.locked:
+            self.notify("Encrypted note (locked). Unlock it to look for mentions of its title.")
+            return
+        title = self.current.title
+        if len(title) < MENTION_MIN_LENGTH or title == "Untitled":
+            self.notify(f"“{title}” is too short a title to look for. Mentions need at least "
+                        f"{MENTION_MIN_LENGTH} characters.")
+            return
+        mentions = self.current_mentions()
+        if not mentions:
+            self.notify(f"No other note mentions “{title}” without linking it.")
+            return
+        notes = {note.id: note for note in self.cached_workspace_notes()}
+        choices = [(mention.note_id, f"{mention.title} · line {mention.line} · {mention.snippet}")
+                   for mention in mentions]
+        by_note = {mention.note_id: mention for mention in mentions}
+        self.push_screen(
+            Palette(choices, f"Unlinked mentions of “{title}” · {len(mentions)}",
+                    help="Type to filter · Enter turns that mention into a link · Esc cancel"),
+            lambda key: self.link_mention_in_note(by_note[key], notes[key].original) if key else None)
+
+    def link_mention_in_note(self, mention: Mention, original: str | None) -> None:
+        target = self.current
+        try:
+            self.vault.update_body(mention.note_id, self.workspace,
+                                   lambda body: link_mention(body, mention, target.id),
+                                   expected_original=original)
+        except (ConflictError, FileNotFoundError):
+            self.vault.invalidate_cache()
+            self.notify("That note changed on disk. Nothing was linked.", severity="warning", timeout=10)
+        except (OSError, ValueError) as error:
+            self.notify(failed(f"“{mention.title}” was not changed", error, "Open it and add the link there."),
+                        severity="error", timeout=12)
+        else:
+            self.notify(f"Linked “{mention.text}” in “{mention.title}”. Its history keeps the version before.")
+        self.refresh_notes()
+        self.connections(refresh=True)
+        if self.current_mentions():
+            self.show_mentions()
 
     def action_follow(self) -> None:
         self.capture_current_buffer()

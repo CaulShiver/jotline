@@ -199,6 +199,8 @@ first), `created` (newest first) or `title` (A–Z). Starred notes stay first, a
 they do in the app. `search` takes the same options.
 
 `backlinks NOTE` prints the notes that link to a note and the notes it links to.
+`--mentions` adds the notes that write its title without linking it
+([unlinked mentions](writing.md#unlinked-mentions)).
 `tags` lists tags and counts in the workspace, `workspaces` lists workspaces.
 
 ## Tasks

@@ -49,6 +49,22 @@ link; the status line shows the counts as `←N →N`. When there are none, the 
 suggests typing `[[` or **Insert note link**. `jotline backlinks NOTE` prints
 the same graph for scripts.
 
+### Unlinked mentions
+
+A note that writes another note's title out in full has a connection nobody
+recorded. When any exist, the last row of **Alt+K** reads `~ 2 notes mention
+this title without a link`; Enter on it, or **Unlinked mentions of this note**
+in the palette, lists each one with its line. Enter on a mention rewrites it in
+that note as `[[id|the words as written]]`, and the list comes back with the
+rest. The other note's history keeps the version before.
+
+A mention is the whole title as whole words, in any letter case, in the same
+workspace. Titles shorter than three characters are not looked for. Text in
+code, in an existing link and in the other note's own title line is left alone.
+The search runs when you ask, not while you type.
+`jotline backlinks NOTE --mentions` adds them as `~` rows, each with
+`NOTE:LINE`.
+
 Note titles come from the first line without its Markdown markers, so a note
 that starts `- [ ] buy milk`, `> quote` or `**Bold**` is listed, picked and
 linked as "buy milk", "quote" and "Bold". The file is unchanged.
