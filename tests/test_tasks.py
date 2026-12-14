@@ -86,8 +86,9 @@ def test_cli_lists_tasks_and_checks_one_off(tmp_path):
         "01234567:2\t[ ]\t-\tread\tOther"]
     assert json.loads(run_cli(tmp_path, "tasks", "#work", "--done", "--json").stdout) == [
         {"note": plan.id, "line": 2, "text": "call Sam due:2026-09-20", "done": False, "due": "2026-09-20",
-         "title": "Plan #work"},
-        {"note": plan.id, "line": 3, "text": "old", "done": True, "due": None, "title": "Plan #work"}]
+         "title": "Plan #work", "repeat": None},
+        {"note": plan.id, "line": 3, "text": "old", "done": True, "due": None, "title": "Plan #work",
+         "repeat": None}]
     assert run_cli(tmp_path, "tasks", "--due", "2026-09-19").stdout == b""
 
     finished = run_cli(tmp_path, "done", "abcdef01:2")
