@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from dataclasses import replace
 from datetime import date, timedelta
 import re
@@ -21,6 +22,9 @@ from rich.text import Text
 from . import clipboard
 from .accessibility import A11Y_NOTES, COPY_NATIVE, COPY_REQUEST
 from .action_ui import ActionWorkflows
+from .calendar_ui import DailyCalendarCommands
+from .attach_ui import Attaching
+from .clip_ui import Clipping
 from .cli_doctor import doctor_report, format_doctor
 from . import crypto
 from .commands import Command, writing_group
@@ -46,6 +50,7 @@ from .settings import HOTKEY_ACTIONS, YIELDING_HOTKEYS, Settings, VIEW_COLLECTIO
 from .store import (COLLECTIONS, EDIT_LIMIT_BYTES, ConflictError, Note, Vault, daily_date_from_id,
                     is_daily_id, parse_calendar_date, tagged_body, validate_workspace)
 from .sync import sync_guide
+from .tasks import next_task_message
 from .templates import GUIDE, REVIEW, TEMPLATE_ENCRYPTED, Templates
 from .terminal import terminal_text
 from .themes import CURSOR_LINE_CSS, register_themes
@@ -179,6 +184,8 @@ class Jotline(App):
         self._listed_query: str | None = None
         self._listed_rows: list[Row] | None = None
         self._listed_vault_stamp: tuple[int, int, int, int] | None = None
+        # The open note's file as last compared with the editor; None until the first poll.
+        self._open_note_stamp: tuple[int, int, int] | None = None
         self.inbox_capture_count = 0
         self.recent_note_ids = []
         self.note_positions = {}
@@ -259,6 +266,7 @@ class Jotline(App):
         self.status(self.shortcut_text("Type to capture · ctrl+p Quick start") if first_capture else "Ready")
         self.autosave_timer = self.set_interval(self.settings.autosave_seconds, self.autosave)
         self.set_interval(VAULT_POLL_SECONDS, self.poll_visible_notes)
+        self.set_interval(VAULT_POLL_SECONDS, self.poll_open_note)
         if self.initial_note is not None:
             self.collection = self.initial_note.collection
             self.load(self.initial_note)
@@ -335,6 +343,7 @@ class Jotline(App):
         editor.show_line_numbers = settings.line_numbers
         editor.highlight_cursor_line = settings.highlight_line
         editor.set_markdown_options(highlighting=settings.markdown_highlighting, smart_lists=settings.smart_lists)
+        editor.set_vim(settings.vim_keys)
         self.query_one('#sidebar').styles.width = settings.sidebar_width
         self.set_focus_mode(settings.focus_on_start if startup else self.focused_writing)
 
@@ -448,6 +457,10 @@ class Jotline(App):
         return marked
 
     def poll_visible_notes(self) -> None:
+        # Closing removes the widgets before it stops the timers, so a last
+        # tick can find an empty screen.
+        if not self.is_running:
+            return
         if len(self.screen_stack) != 1 or self.query_one("#sidebar").has_class("hidden"):
             return
         if self._search_timer is not None:
@@ -455,6 +468,65 @@ class Jotline(App):
         stamp = self.vault.directory_stamp()
         if stamp is not None and stamp != self._listed_vault_stamp:
             self.refresh_notes(keep_selection=True)
+
+    def open_note_stamp(self) -> tuple[int, int, int] | None:
+        try:
+            info = os.stat(self.vault.file(self.current.id))
+        except (OSError, ValueError):
+            return None
+        return info.st_ino, info.st_size, info.st_mtime_ns
+
+    def poll_open_note(self) -> None:
+        """Follow the open note's file while nothing typed here is waiting to be saved.
+
+        A shell command in another pane, a sync tool or a pull can replace the
+        file under an open note. Left alone, the editor shows the old text and
+        the next save is a conflict. With no unsaved text there is nothing to
+        lose by showing the new file, so do that. Unsaved text is never
+        replaced: it keeps the conflict review that saving already gives.
+        """
+        if not self.is_running or len(self.screen_stack) != 1 or self.current.original is None:
+            return
+        stamp = self.open_note_stamp()
+        if stamp == self._open_note_stamp:
+            return
+        if self.dirty or self.editor().text != self._editor_baseline:
+            return  # Compared again once the save has gone through.
+        self._open_note_stamp = stamp
+        if stamp is None:
+            self.status("File removed outside Jotline · your text is still here")
+            return
+        note_id = self.current.id
+        try:
+            note = self.vault.read(note_id)
+        except FileNotFoundError:
+            self._open_note_stamp = None
+            self.status("File removed outside Jotline · your text is still here")
+            return
+        except (OSError, ValueError) as error:
+            self.status("Changed on disk · could not be read · " + reason(error))
+            return
+        if note.original == self.current.original or note.locked:
+            return
+        if note.workspace != self.workspace:
+            self.status("Moved to another workspace outside Jotline")
+            return
+        self.show_disk_version(note)
+
+    def show_disk_version(self, note: Note) -> None:
+        """Replace the editor's text with the file's, keeping the cursor, the scroll and the focus."""
+        editor = self.editor()
+        (row, column), scroll = editor.cursor_location, editor.scroll_offset
+        self.current, self.dirty, self.last_error = note, False, ""
+        # A history is only valid for the text it was recorded against.
+        self.undo_stash.forget(note.id)
+        editor.load_text(note.body)
+        self._editor_baseline = editor.text
+        row = min(row, editor.document.line_count - 1)
+        editor.move_cursor((row, min(column, len(editor.document.get_line(row)))))
+        editor.scroll_to(scroll.x, scroll.y, animate=False)
+        self.status("Reloaded · changed on disk")
+        self.connections()
 
     def refresh_notes(self, *, keep_selection: bool = False) -> None:
         if self._search_timer is not None:
@@ -785,6 +857,8 @@ class Jotline(App):
         self._status_message = message
         words, _tags = self.note_summary()
         details = f"{message}  ·  {words} words"
+        if (vim := self.editor().vim) is not None:
+            details = f"{vim.label}  ·  {details}"
         if self.inbox_capture_count:
             details += f"  ·  {self.inbox_capture_count} inbox"
         if self.compact_layout:
@@ -796,6 +870,10 @@ class Jotline(App):
                 details += "  ·  encrypted"
 
         self.query_one("#status", Static).update(details)
+
+    def vim_changed(self) -> None:
+        """The editor's Vim mode or pending command changed; the status line shows both."""
+        self.status(self._status_message)
 
     def save_current(self, *, explicit: bool = False) -> bool:
         # An inline Changed message may still be queued when a navigation or
@@ -855,6 +933,7 @@ class Jotline(App):
             self.recent_note_ids = [self.current.id] + [key for key in self.recent_note_ids if key != self.current.id]
             self.recent_note_ids = self.recent_note_ids[:50]
         self.current, self.dirty, self.last_error = note, False, ""
+        self._open_note_stamp = None
         editor.load_text(note.body)
         self._editor_baseline = editor.text
         if note.encrypted or note.locked:
@@ -1389,6 +1468,9 @@ class Jotline(App):
         if crypto.encryption_available(has_key=self.vault.has_key()):
             commands.extend(self.encryption_commands(Command))
         commands.extend(self.connect_commands(Command))
+        commands.extend(self.calendar_commands(Command))
+        commands.extend(self.clip_commands(Command))
+        commands.extend(self.attach_commands(Command))
         commands.extend([
             Command('resolve-conflict', 'Review external change and recover draft', self.show_recovery_dialog),
             Command('import-library', 'Import notes from file, folder or Drafts export', self.import_library),
@@ -1463,8 +1545,10 @@ class Jotline(App):
         if isinstance(self.screen, OutlinerScreen):
             self.screen.action_task()
             return
-        self.editor().toggle_task_line()
+        following = self.editor().toggle_task_line()
         self.capture_current_buffer()
+        if following:
+            self.notify(next_task_message(following))
 
     def action_toggle_task(self) -> None:
         self.toggle_task()
@@ -1533,4 +1617,4 @@ class Jotline(App):
             self.load(self.vault.new(self.shortcut_text(body), workspace=self.workspace))
 
 _bind_capabilities(Jotline, Encryption, Review, RecoveryImport, BackupRecovery, ActionWorkflows, Views, Workflows,
-                   Connections)
+                   Connections, DailyCalendarCommands, Clipping, Attaching)

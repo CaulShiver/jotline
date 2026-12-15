@@ -11,7 +11,7 @@ with examples, and `jotline COMMAND --help` shows one command's options.
 | Capture | `capture`, `append`, `prepend`, `daily` |
 | Find | `list` (or `search`), `open`, `backlinks`, `tags`, `workspaces` |
 | Tasks | `tasks`, `done` |
-| Notes | `move`, `tag`, `edit`, `trash`, `rename`, `actions`, `run`, and `encrypt` / `decrypt` when encryption is available |
+| Notes | `move`, `tag`, `attach`, `attachments`, `edit`, `trash`, `rename`, `actions`, `run`, and `encrypt` / `decrypt` when encryption is available |
 | Export and import | `export`, `import` |
 | Vault care | `backup`, `backups`, `restore-backup`, `recoveries`, `doctor`, `stats`, `filenames`, and `encryption` when a key or the extra is present |
 | Setup | `path`, `completion`, `desktop` |
@@ -93,8 +93,8 @@ jotline list '#team' --workspace work
 ## Naming a note
 
 Every command that takes a note uses the same rule: `open`, `export`, `append`,
-`prepend`, `tag`, `backlinks`, `done`, `run`, `edit`, `move`, `trash`, `rename`, and
-`encrypt` / `decrypt`. In order:
+`prepend`, `tag`, `attach`, `backlinks`, `done`, `run`, `edit`, `move`, `trash`,
+`rename`, and `encrypt` / `decrypt`. In order:
 
 1. a file named exactly that, without `.md` (`jotline export buy-milk--a1b2c3`),
    which opens the note ID stored in the file,
@@ -104,7 +104,7 @@ Every command that takes a note uses the same rule: `open`, `export`, `append`,
    including a title written with Markdown markers, such as `- [ ] buy milk`,
 4. the one title that clearly matches best (`jotline export milk`).
 
-`export`, `append`, `prepend`, `tag`, `backlinks`, `done`, `run`, `edit`,
+`export`, `append`, `prepend`, `tag`, `attach`, `backlinks`, `done`, `run`, `edit`,
 `encrypt` and `decrypt` take that closest title on their own. `move`, `trash` and
 `rename` do not. At a terminal they ask first. Pass `--yes` to accept it
 without asking. Outside a terminal, without `--yes`, they refuse and list the
@@ -130,6 +130,36 @@ terminal with nothing piped, a small editor opens: see
 At a terminal, capture confirms in words: `Saved to inbox: <title> (<short id>)`
 or `Added to daily log <date>`. Piped or redirected, it prints only the note ID,
 for scripts.
+
+### Clip a web page
+
+```sh
+jotline capture --url https://example.org/article
+jotline capture --url example.org/article "Why I kept this"
+```
+
+`capture --url ADDRESS` fetches that page once and saves a new note in your
+default collection: the page title as the heading, a `Source:` line with the
+address, a `Clipped:` date, any text you gave as your own comment, then the
+page's readable text as Markdown. Headings, paragraphs, lists, quotes, code,
+links and tables are kept; scripts, styles, navigation, footers, forms and
+frames are dropped. When the page marks its `<main>` or `<article>`, only that
+part is kept. The same thing is in the app as `Ctrl+P` → **Clip a web page into
+a new note…**.
+
+This is the only Jotline command that uses the network, and it contacts only
+the address you give, plus any web address that one redirects to (five
+redirects at most). The request sends no cookie and nothing about your vault. A
+proxy named in `HTTPS_PROXY` is used, as other command line tools do. Nothing
+is fetched at start-up, in the background or on a timer.
+
+A clip is plain text you did not write, so Jotline treats it that way. A
+`#word`, a `[[link]]` or a task box in the page is escaped with a backslash, so
+a page cannot tag itself, link to your notes or add to your task list. Images
+are kept as their caption and address, not downloaded. The page must be HTML or
+plain text, at most 5 MB, and answer within 15 seconds; a page that only shows
+its text after running JavaScript clips as empty and is reported, not saved.
+`--url` cannot be combined with `--daily`.
 
 `append` and `prepend` put the text on its own line: when it would otherwise run
 into the note, they add one line break in the note's newline style. Pass
@@ -199,6 +229,8 @@ first), `created` (newest first) or `title` (A–Z). Starred notes stay first, a
 they do in the app. `search` takes the same options.
 
 `backlinks NOTE` prints the notes that link to a note and the notes it links to.
+`--mentions` adds the notes that write its title without linking it
+([unlinked mentions](writing.md#unlinked-mentions)).
 `tags` lists tags and counts in the workspace, `workspaces` lists workspaces.
 
 ## Tasks
@@ -209,6 +241,7 @@ due date with `due:2026-09-20`, or the `📅 2026-09-20` form some other apps us
 ```sh
 jotline tasks                      # open tasks in this workspace, dated ones first
 jotline tasks '#coaching' --due today
+jotline tasks --due week           # overdue, today and the next seven days
 jotline tasks --done --json
 jotline done 3f9a8c21:4            # check off the task on line 4 of that note
 jotline done 3f9a8c21:4 --undo
@@ -216,9 +249,33 @@ jotline done 3f9a8c21:4 --undo
 
 Each line shows `NOTE:LINE`, the checkbox, the due date (or `-`), the task and
 the note's title. Line numbers move when a note is edited, so list tasks again
-before `done`; it refuses a line that is no longer a task. Tasks in the trash and
+before `done`; it refuses a line that is no longer a task. `--due` takes a date,
+`today`, `tomorrow` or `week`. Ticking a [task that repeats](writing.md#tasks-that-repeat)
+prints a second line, `[ ]` and the next task, which now sits on the line you
+named; `--json` output carries each task's rule as `repeat`. Tasks in the trash and
 inside fenced code blocks are ignored. Tasks in locked encrypted notes are left
 out with a warning; pass `--unlock` to include them.
+
+## Attachments
+
+```sh
+jotline attach 'Trip notes' ~/Pictures/map.png ~/Downloads/tickets.pdf
+jotline attachments
+jotline attachments --unused
+```
+
+`attach NOTE FILE…` copies each file into the vault's `attachments` folder and
+adds a link for each on its own line at the end of the note: `![map.png](…)`
+for an image, `[tickets.pdf](…)` for anything else. The originals are left
+alone. Every file is read before the note is touched, so one bad path attaches
+nothing to the note. A file can be at most 25 MB. At a terminal the command
+confirms in words; piped, it prints the note ID, and `--json` adds the stored
+names.
+
+`attachments` lists every stored file with its size and how many notes link to
+it, across all workspaces. `--unused` lists only the files no note links to.
+Jotline never deletes an attachment; remove an unused one yourself. More in
+[your vault](vault.md#attachments).
 
 ## Export
 
@@ -237,7 +294,12 @@ Chrome, Microsoft Edge, LibreOffice or pandoc with a PDF engine, whichever is
 installed. If no converter is installed, or LibreOffice is installed but cannot
 convert, the error says so and suggests exporting HTML instead. Checkboxes print
 as ☐/☒ and `[[links]]` as their titles. Raw HTML in a note is shown as text and
-images become links, so an export never reads other files or contacts a server.
+images become links, so an export never contacts a server and reads no file
+outside the vault. The exception is an image you [attached](#attachments): it
+is written into the HTML, Word or PDF copy. With `--output`, a Markdown export
+also copies the note's attachments into an `attachments` folder beside the
+file, and an HTML export copies the attached files that are not images; the
+command says where they went on stderr.
 
 Stdout export preserves the note body, including its line endings, and ends
 with a newline when the note does not already have one, so the next shell

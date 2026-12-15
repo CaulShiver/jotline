@@ -1,21 +1,24 @@
 """Open tasks across notes, and document export, composed into the main app."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from textual.containers import VerticalScroll
 from textual.widgets import Input, Markdown
 
-from .export import FORMAT_NAMES, ExportError, export_bytes, printable_markdown, suggested_name, write_export
+from .attachments import linked_names
+from .export import (FORMAT_NAMES, ExportError, carry_attachments, export_bytes, image_embedder,
+                     printable_markdown, suggested_name, write_export)
 from .headings import heading_choices, heading_index
 from .markdown_editor import MarkdownEditor
 from .messages import failed
 from .modal import Palette, TextPrompt
 from .screens import MarkdownPreview
 from .store import ConflictError
-from .tasks import Task, gather, set_done
+from .tasks import Task, gather, next_task_message, tick
 
+UPCOMING_DAYS = 7
 INBOX_CLEAR = "Inbox is clear. A capture leaves the inbox when you move it to another collection."
 
 
@@ -26,6 +29,8 @@ class Review:
         return [
             Command("tasks", "Open tasks across notes", self.show_tasks, group="everyday"),
             Command("tasks-due", "Open tasks due today or overdue", self.show_tasks_due, group="everyday"),
+            Command("tasks-upcoming", "Upcoming tasks · overdue, today and the next 7 days",
+                    self.show_tasks_upcoming),
             Command("task-done", "Tick off a task", self.choose_task_to_tick, group="everyday"),
             Command("export-html", "Export note as HTML…", lambda: self.prompt_export("html")),
             Command("export-docx", "Export note as Word document…", lambda: self.prompt_export("docx")),
@@ -64,6 +69,8 @@ class Review:
         as just another dated line without it.
         """
         label = "☐ " + task.text
+        if task.repeat:
+            label += " · repeats " + task.repeat
         if task.due:
             if task.overdue(today):
                 label += f" · due {task.due} (overdue)"
@@ -106,6 +113,39 @@ class Review:
             return
         self.push_screen(Palette(choices, f"Due today or overdue · {len(choices)}"), self.open_task)
 
+    @staticmethod
+    def upcoming_day(due: str, today: date) -> str:
+        """The day a task is due, as someone would say it this week."""
+        days = (date.fromisoformat(due) - today).days
+        if days < 0:
+            return "Overdue " + ("1 day" if days == -1 else f"{-days} days")
+        if days < 2:
+            return ("Today", "Tomorrow")[days]
+        return date.fromisoformat(due).strftime("%a %d %b").replace(" 0", " ")
+
+    def show_tasks_upcoming(self) -> None:
+        """What is owed now and what the next seven days hold, in date order.
+
+        The due list answers "what is late"; this answers "what is coming", so
+        a task due on Thursday is seen before Thursday.
+        """
+        if not self.save_current():
+            return
+        today = date.today()
+        found = self.open_tasks(due_by=(today + timedelta(days=UPCOMING_DAYS)).isoformat())
+        if not found:
+            self.notify(f"Nothing is due in the next {UPCOMING_DAYS} days. Open tasks lists the rest.")
+            return
+        choices = [(task.reference(),
+                    self.upcoming_day(task.due, today) + " · ☐ " + task.text
+                    + (" · repeats " + task.repeat if task.repeat else "") + " · " + task.note_title)
+                   for task in found]
+        late = sum(task.overdue(today) for task in found)
+        now = sum(task.due == today.isoformat() for task in found)
+        self.push_screen(Palette(choices, f"Upcoming tasks · {late} overdue · {now} today · "
+                                          f"{len(found) - late - now} in the next {UPCOMING_DAYS} days"),
+                         self.open_task)
+
     def choose_task_to_tick(self) -> None:
         if not self.save_current():
             return
@@ -130,8 +170,8 @@ class Review:
             checked = {}
 
             def check(body: str) -> str:
-                updated, checked["task"] = set_done(body, int(line), True)
-                return updated
+                checked["ticked"] = tick(body, int(line), True)
+                return checked["ticked"].body
 
             note = self.vault.update_body(note_id, self.workspace, check, expected_original=originals[note_id])
         except (ConflictError, FileNotFoundError):
@@ -148,7 +188,9 @@ class Review:
             # the one that changed.
             self.load(note)
         self.refresh_notes()
-        self.notify("[x] " + checked["task"].text)
+        ticked = checked["ticked"]
+        self.notify("[x] " + ticked.task.text
+                    + ("\n" + next_task_message(ticked.following) if ticked.following else ""))
 
     def open_task(self, reference: str | None) -> None:
         if not reference:
@@ -177,11 +219,14 @@ class Review:
 
         def export() -> None:
             try:
-                written = write_export(target, export_bytes(title, body, fmt, titles))
+                images = image_embedder(self.vault) if fmt != "markdown" and linked_names(body) else None
+                written = write_export(target, export_bytes(title, body, fmt, titles, images))
+                carried = carry_attachments(self.vault, body, fmt, written)
             except (OSError, ExportError) as error:
                 self.call_from_thread(self.notify, failed("Export failed", error), severity="error", timeout=12)
             else:
-                self.call_from_thread(self.notify, f"Exported to {written}", timeout=10)
+                self.call_from_thread(self.notify, f"Exported to {written}" + (f" · {carried}" if carried else ""),
+                                      timeout=10)
 
         self.run_worker(export, thread=True, group="export")
 

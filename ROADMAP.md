@@ -2,7 +2,8 @@
 
 Jotline aims to make capture, finding, processing and recovery understandable
 without reading the entire README. New integrations remain user-triggered and
-the writing core remains offline.
+the writing core remains offline. The one command that uses the network,
+`jotline capture --url`, fetches a single page the user names and nothing else.
 
 ## Current milestone: everyday usability
 
@@ -34,9 +35,17 @@ the writing core remains offline.
 4. Expand community recipes and migration fixtures based on real user workflows.
    Start from `examples/actions/`; do not add a plugin SDK.
 
-Connecting notes is a visible loop (connections panel, follow, and
-create-from-broken-`[[link]]`). Attachments, unlinked mentions, and a graph
-view stay parked until that panel is used daily.
+Connecting notes is a visible loop (connections panel, follow,
+create-from-broken-`[[link]]`, and unlinked mentions that become links with one
+key). A graph view stays parked until that panel is used daily.
+
+Attachments are copies in one `attachments/` folder, linked with plain
+Markdown. Attachment management beyond that (renaming, deleting unused files,
+encrypting them, searching inside them) is not planned without evidence of
+need; `jotline attachments --unused` lists what can be removed by hand.
+
+Vim keys cover the common core. Named registers, marks, macros and `:`
+commands need the same evidence before they are added.
 
 External executable actions, regex search, dictation, AI and plugin APIs need
 separate designs and evidence of user demand. They are not required to capture

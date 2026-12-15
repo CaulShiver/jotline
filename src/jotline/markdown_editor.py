@@ -26,7 +26,7 @@ from textual.widgets.text_area import Edit, TextAreaTheme
 from .limits import EDIT_LIMIT_BYTES, MAX_NOTE_BYTES
 from .messages import megabytes
 from .store import LINK as WIKI, TAG
-from .tasks import FENCE, TASK, closes_fence, code_spans, fenced_rows, opens_fence, set_done
+from .tasks import FENCE, TASK, Task, closes_fence, code_spans, fenced_rows, opens_fence, tick
 
 # Above this size the editor stays plain so typing never waits on highlighting.
 HIGHLIGHT_MAX_CHARS = 512 * 1024
@@ -689,6 +689,8 @@ class MarkdownEditor(TextArea):
     # subclass __init__ could run, so these must exist on the class.
     markdown_highlighting = True
     smart_lists = True
+    # Vim-style key state, or None when the setting is off. See vim.py.
+    vim = None
     _pending_edit: Edit | None = None
     # Fence state of the current highlight map; None when the map is not built.
     _fenced: set[int] | None = None
@@ -863,7 +865,36 @@ class MarkdownEditor(TextArea):
             return True
         return super().check_consume_key(key, character)
 
+    async def _on_paste(self, event: events.Paste) -> None:
+        # A terminal pastes a dropped file as its path. When that is an image, the app attaches it and
+        # links it here; anything else is pasted as text. This method does both, so Textual must not
+        # also call TextArea's handler afterwards, which would paste the text twice.
+        event.prevent_default()
+        attach = getattr(self.app, "attach_pasted", None)
+        if attach is not None and not self.read_only and attach(event.text):
+            event.stop()
+            return
+        await super()._on_paste(event)
+
+    def set_vim(self, enabled: bool) -> None:
+        """Turn Vim-style keys on or off for this editor. Off, the editor is exactly as before."""
+        if enabled and self.vim is None:
+            from .vim import Vim
+            self.vim = Vim(self)
+        elif not enabled:
+            self.vim = None
+
+    def load_text(self, text: str) -> None:
+        super().load_text(text)
+        if self.vim is not None:
+            self.vim.reset()
+
     async def _on_key(self, event: events.Key) -> None:
+        if self.vim is not None and self.vim.handle(event):
+            event.stop()
+            event.prevent_default()
+            self._restart_blink()
+            return
         if not self.read_only and self.tab_behavior == "indent" and event.key in ("tab", "shift+tab"):
             row, _ = self.cursor_location
             if (event.key == "shift+tab" or not self.selection.is_empty
@@ -977,16 +1008,23 @@ class MarkdownEditor(TextArea):
         self.move_cursor(end, select=True, center=True)
         return ordinal, total
 
-    def toggle_task_line(self) -> None:
-        """Check, uncheck, or create a task on the current line using the canonical task pattern."""
-        row, _ = self.cursor_location
+    def toggle_task_line(self) -> Task | None:
+        """Check, uncheck, or create a task on the current line using the canonical task pattern.
+
+        Ticking a repeating task writes the next one on the line above and
+        returns it; the cursor stays on the line that was ticked.
+        """
+        row, column = self.cursor_location
         line = self.document.get_line(row)
         if match := TASK.fullmatch(line):
-            updated, _ = set_done(line + "\n", 1, match["mark"] == " ")
-            self.replace(updated.splitlines()[0], (row, 0), (row, len(line)))
-            return
+            ticked = tick(line + "\n", 1, match["mark"] == " ")
+            self.replace(ticked.body.removesuffix("\n"), (row, 0), (row, len(line)))
+            if ticked.following:
+                self.move_cursor((row + 1, min(column, len(self.document.get_line(row + 1)))))
+            return ticked.following
         updated = toggle_lines([line], "task")[0]
         self.replace(updated, (row, 0), (row, len(line)))
+        return None
 
     BLOCK_STYLES = {"heading": "h2", "list": "bullet", "numbered": "numbered", "task": "task", "quote": "quote",
                     **{f"h{level}": f"h{level}" for level in range(1, 7)}}

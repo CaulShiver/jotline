@@ -2,7 +2,9 @@
 
 A vault is one folder of plain Markdown files. Jotline has no account,
 telemetry, hosted backend or database, and needs no network at runtime. Only
-the source code is published to GitHub; your notes stay on your computer.
+the source code is published to GitHub; your notes stay on your computer. The
+one command that opens a connection is [clipping a web page](shell.md#clip-a-web-page),
+and only to the address you give it.
 
 ## Where notes live
 
@@ -26,6 +28,7 @@ capture or launch; read commands never create it.
 | `<id>.md` | One note each: small Jotline front matter, then your Markdown |
 | `<slug>--<short-id>.md` | The same note after readable filenames are turned on. The ID in the header is the note; the name is only a label |
 | `.jotline-settings.json` | Preferences, hotkeys, saved views, action recipes, known workspaces |
+| `attachments/` | Copies of the files you attached to notes (only after you attach one) |
 | `.jotline-templates/` | Your saved templates |
 | `.jotline-history/` | Saved revisions of each note |
 | `.jotline-backups/` | Daily and on-demand ZIP backups |
@@ -76,6 +79,18 @@ notes with them.
   Simultaneous edits through an external editor or a sync provider are not a
   collaborative editing protocol.
 
+## Changes made outside Jotline
+
+The open note follows its file. When another program replaces it, such as
+`jotline append` in another pane, a Git pull or Syncthing, and you have no
+unsaved text, the editor shows the new text within about a second and the
+status line reads **Reloaded · changed on disk**. The cursor stays where it
+was. Undo history for that note starts again, because the old steps belonged to
+the old text. Jotline checks only while the writing page is in front; under a
+dialog or the outliner it waits until you are back.
+
+Unsaved text is never replaced. That case is a save conflict:
+
 ## Save conflicts
 
 When a note changed on disk while you had unsaved text, a comparison dialog
@@ -108,7 +123,8 @@ still works.
 
 You can place Markdown files directly in the vault when their filenames use
 letters, numbers, underscores or hyphens. Front matter that is not Jotline's
-stays part of the body. Subfolders and attachment management are not supported.
+stays part of the body. Subfolders of notes are not supported; the one folder
+Jotline reads besides its own is [`attachments/`](#attachments).
 
 An in-memory cache avoids reparsing unchanged notes. Each scan still checks file
 metadata, cached content expires after one second, and **Refresh vault** clears
@@ -129,9 +145,9 @@ current writing. **Browse saved note history** also finds history for notes
 deleted outside Jotline, within the active workspace.
 
 A ZIP backup is made before the first changed note save each day. It holds the
-vault's current Markdown notes, settings and custom templates, plus a manifest of
-any unreadable or unsafe files that were skipped; it leaves out history and other
-backups. **Ctrl+P → Back up vault now** or `jotline backup` makes one
+vault's current Markdown notes, settings, custom templates and attachments, plus
+a manifest of any unreadable or unsafe files that were skipped; it leaves out
+history and other backups. **Ctrl+P → Back up vault now** or `jotline backup` makes one
 immediately. The latest seven archives stay in `.jotline-backups/`, including
 today's automatic one. `jotline backups` lists them and checks they open.
 
@@ -147,6 +163,48 @@ app stays in your current vault. Run `jotline --vault /path/to/recovered-folder`
 to open the copy. Encrypted notes still need the passphrase from when that
 backup was made. Backups stay on this computer; copy an archive elsewhere to
 protect against disk loss.
+
+## Attachments
+
+Attach a file and Jotline copies it into `attachments/` in the vault and writes
+an ordinary Markdown link in the note: `![label](attachments/name.png)` for an
+image, `[label](attachments/name.pdf)` for anything else. Other Markdown
+editors read those links, and Git or Syncthing carry the folder with the notes.
+The original file is left where it was.
+
+- In the app: **Ctrl+P → Attach a file to this note…** asks for a path and puts
+  the link at the cursor. Pasting or dropping the path of an image file into the
+  editor does the same without the prompt (a
+  [setting](settings.md) turns that off); the path of any other kind of file
+  pastes as text. **Attach the image on the clipboard** stores a screenshot or
+  copied image, using `wl-paste` or `xclip` on Linux and `pngpaste` or
+  AppleScript on macOS. **Attachments in this note** lists them and opens one in
+  its default program.
+- From the shell: [`jotline attach NOTE FILE…`](shell.md#attachments) and
+  `jotline attachments`.
+
+A stored file is named after the original plus ten characters of its content's
+hash, such as `team-photo-a4faa983b5.png`. Attaching the same file twice stores
+it once, and two different files never share a name. A file can be at most
+25 MB. Jotline does not change or delete an attachment once it is stored:
+removing a link, or the note, leaves the file. `jotline attachments --unused`
+lists files no note links to, for you to delete by hand, and `jotline doctor`
+warns about a link whose file is gone.
+
+Backups hold the attachments after the notes, up to the 256 MB an archive can
+hold; anything that did not fit is named in that backup's manifest and Jotline
+says so. The daily backup is made before the day's first save, so a file
+attached later that day is in the next one, or in a backup you make by hand.
+Restoring a backup brings the folder back. Versions of Jotline from before
+attachments refuse to restore a backup that contains them.
+
+[Export](shell.md#export) writes attached images into an HTML, Word or PDF
+copy, so the page stands alone. A Markdown export keeps its links and copies
+the linked files into an `attachments` folder beside the exported file; an HTML
+export does that for the files that are not images.
+
+Attachments are not encrypted, even when the note that links them is. They are
+not searched and have no history.
 
 ## Encrypted notes
 

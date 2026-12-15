@@ -2,6 +2,53 @@
 
 ## Unreleased
 
+- **Optional Vim keys in the editor.** Turn on **Vim keys in the editor** in
+  Settings for normal, insert and visual modes; motions (`w` `b` `e` `0` `^`
+  `$` `gg` `G` `f` `t` `%` `{` `}` and more); the `d` `c` `y` `>` `<`
+  operators with counts; text objects such as `ciw`, `di(` and `yip`; `.` to
+  repeat; `/` `n` `N` `*` to search; and `u` / `U` to undo and redo, where one
+  command is one step. Jotline's own shortcuts keep working in every mode.
+  Named registers, marks, macros and `:` commands are not included. Off by
+  default. See [docs/vim.md](docs/vim.md).
+- **Attachments.** **Ctrl+P → Attach a file to this note…**, pasting or
+  dropping an image file's path into the editor, **Attach the image on the
+  clipboard**, or `jotline attach NOTE FILE…` copies a file into a new
+  `attachments/` folder in the vault and links it with plain Markdown. Stored
+  names carry a hash of the content, so the same file is kept once. Backups
+  and **Restore backup to a new vault** carry the folder; HTML, Word and PDF
+  exports hold attached images; a Markdown export copies the linked files
+  beside the output. `jotline attachments` lists them (`--unused` for files no
+  note links to) and `jotline doctor` warns about a link whose file is gone.
+  Files are limited to 25 MB and are not encrypted. Earlier versions refuse to
+  restore a backup that contains attachments.
+- **Clip a web page.** `jotline capture --url ADDRESS`, or **Ctrl+P → Clip a
+  web page into a new note…**, fetches that one page and saves its title,
+  readable text and source link to the inbox. This is the first and only use of
+  the network, and only for an address you give: HTTP and HTTPS, no cookies,
+  5 MB and 15 seconds at most, standard library only. Text from the page is
+  escaped so it cannot add tags, links or tasks.
+- **Tasks that repeat.** A task with `every:week`, `every:2days`,
+  `every:month`, `every:weekday`, a day name, or `after:3days` (counted from
+  the day you finish it) adds its next occurrence when you tick it off, in the
+  editor, the outliner, the task list or `jotline done`. The 🔁 form used by
+  Obsidian Tasks is read too. The finished line records `done:DATE`.
+- **Upcoming tasks.** **Ctrl+P → Upcoming tasks** groups open tasks into
+  overdue, today and the next seven days. `jotline tasks --due` also accepts
+  `tomorrow` and `week`, and `jotline tasks --json` has a `repeat` field.
+- **Unlinked mentions.** The connections panel counts the notes that write
+  this note's title without linking it, and **Ctrl+P → Unlinked mentions of
+  this note** turns one into a `[[link]]` with Enter. `jotline backlinks NOTE
+  --mentions` lists them. Still a scan with no index.
+- **A month calendar for daily logs.** **Ctrl+P → Daily log calendar** marks
+  the days that have a log and opens or starts the one you pick. A new
+  **Calendar weeks start on Sunday** setting, and an optional hotkey.
+- **The open note follows its file.** When the file changes on disk (a sync, a
+  shell capture, another editor) and you have nothing unsaved, the editor shows
+  the new text within a second and keeps your place. With unsaved edits it
+  leaves your text alone, as before, and the save reports the conflict.
+- **`\#word` is not a tag.** A backslash before `#` keeps the word out of the
+  tag list, which is how clipped pages are stopped from tagging themselves.
+
 - **Capture, find and process notes without extra steps.** The first launch
   focuses the editor instead of opening a modal. Matching shell captures
   appear automatically in visible search results. **Process next inbox note**

@@ -250,6 +250,27 @@ def check_recoveries(vault: Vault, notes) -> dict[str, object]:
     }
 
 
+def check_attachments(vault: Vault, notes, warnings: list[str]) -> dict[str, object]:
+    from .attachments import FOLDER, listed, usage
+
+    files = listed(vault, warnings)
+    present = {attachment.name for attachment in files}
+    used = usage(notes)
+    missing = sorted(name for name in used if name not in present)
+    total = sum(attachment.size for attachment in files)
+    state = {"path": str(vault.path / FOLDER), "count": len(files), "bytes": total,
+             "unused": sum(attachment.name not in used for attachment in files), "missing": missing[:20]}
+    for name in missing[:5]:
+        warnings.append(f"attachments: {FOLDER}/{name} is linked from “{used[name][0].title}” but the file is "
+                        "missing; restore it from a backup or remove the link")
+    if len(missing) > 5:
+        warnings.append(f"attachments: {len(missing) - 5} more linked files are missing")
+    if total > history.MAX_BACKUP_BYTES:
+        warnings.append("attachments: together they are larger than one backup can hold, so backups skip some; "
+                        "each backup's manifest lists what it left out")
+    return state
+
+
 def doctor_report(vault: Vault, settings_warning: str, *, cli_path: str | None = None) -> dict[str, object]:
     notes = vault.notes()
     collections = Counter(note.collection for note in notes)
@@ -269,6 +290,7 @@ def doctor_report(vault: Vault, settings_warning: str, *, cli_path: str | None =
         "encryption": {"set_up": vault.has_key(), "encrypted_notes": sum(note.encrypted for note in notes),
                        "cryptography": distribution_version("cryptography")},
         "recoveries": check_recoveries(vault, notes),
+        "attachments": check_attachments(vault, notes, warnings),
         "displaced": check_displaced(vault, warnings),
         "backup_freshness": check_backup_freshness(vault, len(notes), warnings),
         "scan": check_scan_budget(len(notes), warnings),
@@ -323,6 +345,7 @@ def format_doctor(report: dict[str, object]) -> str:
     collections = vault["collections"]
     ancillary = report["ancillary"]
     recoveries = ancillary["recoveries"]["count"]
+    attached = ancillary["attachments"]
     displaced = ancillary["displaced"]["count"]
     newest = ancillary["backup_freshness"]["newest"]
     last_backup = "none" if newest is None else newest["name"]
@@ -335,6 +358,7 @@ def format_doctor(report: dict[str, object]) -> str:
         f"Writable vault: {'yes' if vault['writable'] else 'no'}",
         f"Readable notes: {vault['readable_notes']}",
         f"Recovery copies: {recoveries}",
+        f"Attachments: {attached['count']} ({attached['bytes']} bytes, {attached['unused']} unused)",
         f"Displaced files: {displaced}",
         f"Last valid backup: {last_backup}",
         "Collections: " + ", ".join(f"{name}={collections[name]}" for name in sorted(collections)),

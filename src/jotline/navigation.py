@@ -107,8 +107,8 @@ KEY_GROUPS = (
     ('Writing', ('save', 'toggle_task', 'focus_mode', 'preview', 'live_preview', 'extract_note', 'external_editor')),
     ('Finding', ('search', 'open_note', 'recent', 'previous_note', 'follow_link', 'backlinks', 'find_in_note',
                  'outline', 'tags')),
-    ('Notes', ('new', 'daily', 'daily_previous', 'daily_next', 'daily_date', 'process_inbox', 'workspaces',
-               'outliner')),
+    ('Notes', ('new', 'daily', 'daily_previous', 'daily_next', 'daily_date', 'daily_calendar', 'process_inbox',
+               'workspaces', 'outliner')),
     ('App', ('commands', 'keys', 'quit')),
 )
 EDITOR_KEYS = (('Tab / Shift+Tab', 'Indent / outdent a list item'),

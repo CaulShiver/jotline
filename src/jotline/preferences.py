@@ -65,7 +65,10 @@ class Preferences(Modal[Settings | None]):
                                     ('focus_on_start', 'Start on a blank page'),
                                     ('show_hints', 'Show writing hints'),
                                     ('outliner_on_start', 'Open notes in outliner mode'),
-                                    ('readable_filenames', 'Readable filenames')):
+                                    ('readable_filenames', 'Readable filenames'),
+                                    ('week_starts_sunday', 'Calendar weeks start on Sunday'),
+                                    ('attach_pasted_images', 'Pasting an image file’s path attaches the image'),
+                                    ('vim_keys', 'Vim keys in the editor')):
                     with Horizontal(classes='pref-toggle'):
                         yield Label(title)
                         tooltip = (title if name != 'readable_filenames' else

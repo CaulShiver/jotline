@@ -34,7 +34,9 @@ def stand_in(folder: Path) -> tuple[Path, Path]:
     """A tool that records its environment, one NAME=value per line, and exits cleanly."""
     dump = folder / "environ.txt"
     tool = folder / "stand-in"
-    tool.write_text(f'#!/bin/sh\nenv > "{dump}"\n')
+    # Written beside the dump and renamed, so a reader that polls for the dump
+    # never finds it created by the shell but not yet filled by env.
+    tool.write_text(f'#!/bin/sh\nenv > "{dump}.part" && mv "{dump}.part" "{dump}"\n')
     tool.chmod(0o755)
     return tool, dump
 

@@ -226,6 +226,15 @@ def _image_as_link(self, tokens, index, options, env):
     token = tokens[index]
     source = token.attrGet("src") or ""
     label = self.renderInlineAsText(token.children or [], options, env) or source
+    # The one exception is an image attached to the vault, and only when the
+    # caller hands over a loader for it: its bytes are written into the page.
+    loader = env.get("jotline_images") if isinstance(env, dict) else None
+    if loader is not None:
+        embedded = loader(source)
+        if embedded is not None:
+            env["jotline_embedded"] = True
+            return (f'<img src="{html.escape(embedded)}" alt="{html.escape(label)}" '
+                    'style="max-width: 100%; height: auto">')
     return f'<a href="{html.escape(source)}">{html.escape(label)}</a>'
 
 

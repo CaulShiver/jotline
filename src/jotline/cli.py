@@ -41,17 +41,19 @@ from .completion import SHELLS, script
 from . import crypto
 from .crypto import check_passphrase
 from .desktop import DESKTOP_ACTIONS, RECIPE_NAMES, run_desktop_command
-from .export import BINARY, FORMAT_NAMES, FORMATS, export_bytes, format_for, write_export
+from .attachments import linked_names
+from .export import (BINARY, FORMAT_NAMES, FORMATS, carry_attachments, export_bytes, format_for, image_embedder,
+                     write_export)
 from .external_editor import ENCRYPTED, NO_EDITOR, UNSAVED, configured_editor, run_editor
 from .filename_migration import migrate_filenames
 from .fuzzy import match as fuzzy_match
 from .importing import apply_import, preview_import
-from .limits import MAX_NOTE_BYTES
-from .links import connection_mark
+from .limits import EDIT_LIMIT_BYTES, MAX_NOTE_BYTES
+from .links import connection_mark, unlinked_mentions
 from .settings import SORT_ORDERS, Settings, action_dicts
 from .store import (COLLECTIONS, OTHER_WORKSPACE, Note, Vault, parse_calendar_date, read_regular_file, tagged_body,
                     validate_workspace)
-from .tasks import due_limit, gather, parse_reference, set_done, short_ids
+from .tasks import due_limit, gather, next_task_message, parse_reference, short_ids, tick
 
 
 def doctor_report(vault: Vault, settings_warning: str) -> dict[str, object]:
@@ -418,7 +420,7 @@ def encryption_in_help() -> bool:
 
 
 def command_epilog(*, encryption: bool) -> str:
-    notes = "move, tag, edit, trash, rename, actions, run"
+    notes = "move, tag, attach, attachments, edit, trash, rename, actions, run"
     vault = "backup, backups, restore-backup, recoveries, doctor, stats, filenames"
     if encryption:
         notes += ", encrypt, decrypt"
@@ -448,7 +450,8 @@ Run jotline COMMAND --help for a command's own options.
 Copy the vault with Git or Syncthing; jotline doctor points at the recipe."""
 
 CAPTURE_DESCRIPTION = ("Save text as a new note in your default collection, or add it to a daily log with --daily. "
-                       "With no text, piped stdin is read; at a terminal with nothing piped, a small editor opens.")
+                       "With no text, piped stdin is read; at a terminal with nothing piped, a small editor opens. "
+                       "--url ADDRESS fetches that web page once and saves its readable text instead.")
 
 
 def add_global_options(container, *, defaults: bool) -> None:
@@ -492,6 +495,9 @@ def build_parser() -> argparse.ArgumentParser:
     capture.add_argument("--daily", action="store_true", help="Append to a daily log (today, or --date)")
     capture.add_argument("--date", type=calendar_date_argument, metavar="DATE",
                          help="Daily log date (YYYY-MM-DD, today, or yesterday); requires --daily")
+    capture.add_argument("--url", metavar="ADDRESS",
+                         help="Fetch this web page once and save its readable text as a note; "
+                              "any TEXT becomes your comment above it")
     add_encoding_options(capture)
     listing = add_command("list", aliases=["search"], help="Find notes")
     listing.add_argument("query", nargs="?", default="")
@@ -548,14 +554,24 @@ def build_parser() -> argparse.ArgumentParser:
     tagging = add_command("tag", help="Add inline tags to a note")
     tagging.add_argument("id", metavar="NOTE", help=NOTE_HELP)
     tagging.add_argument("tags", nargs="+")
+    attach = add_command("attach", help="Copy files into the vault and link them from a note")
+    attach.add_argument("id", metavar="NOTE", help=NOTE_HELP)
+    attach.add_argument("file", metavar="FILE", nargs="+", type=Path,
+                        help="A file to copy into the vault's attachments folder; the original is left alone")
+    attach.add_argument("--json", action="store_true", help="Print the note and its new attachments as JSON")
+    attached = add_command("attachments", help="List the files kept in the vault's attachments folder")
+    attached.add_argument("--unused", action="store_true", help="Only files that no note links to")
+    attached.add_argument("--json", action="store_true", help="Print attachments as JSON")
     backlinks = add_command("backlinks", help="List notes that link here, and outgoing links")
     backlinks.add_argument("id", metavar="NOTE", help=NOTE_HELP)
     backlinks.add_argument("--json", action="store_true", help="Print connections as JSON")
+    backlinks.add_argument("--mentions", action="store_true",
+                           help="Also list notes that write this note's title without linking it")
     tasks = add_command("tasks", help="List open checkbox tasks across notes")
     tasks.add_argument("query", nargs="?", default="", help="Only notes matching this search, such as #work")
     tasks.add_argument("--done", action="store_true", help="Include completed tasks")
     tasks.add_argument("--due", type=due_argument, metavar="DATE",
-                       help="Only tasks due on or before DATE (YYYY-MM-DD or today)")
+                       help="Only tasks due on or before DATE (YYYY-MM-DD, today, tomorrow or week)")
     tasks.add_argument("--json", action="store_true", help="Print tasks as JSON")
     stats = add_command("stats", help="Print workspace counts without note bodies")
     stats.add_argument("--json", action="store_true", help="Print counts as JSON")
@@ -662,6 +678,9 @@ def run_capture(run: Invocation) -> None:
     args, vault, settings = run.args, run.vault, run.settings
     if args.date is not None and not args.daily:
         run.parser.error("--date is only used with --daily")
+    if args.url is not None:
+        run_clip(run)
+        return
     when = args.date or date.today()
     if args.daily and vault.has_key() and vault.daily(settings.daily_template, run.workspace, when=when).locked:
         unlock_vault(vault)
@@ -682,6 +701,27 @@ def run_capture(run: Invocation) -> None:
         print(f"Added to daily log {when.isoformat()}")
     else:
         print(terminal_text(f"Saved to {note.collection}: {note.title} ({note.id[:8]})"))
+
+
+def run_clip(run: Invocation) -> None:
+    """`capture --url`: the one command that uses the network, and only for the address given."""
+    args = run.args
+    if args.daily:
+        run.parser.error("--url saves a new note; it cannot be combined with --daily")
+    # Imported here so an ordinary capture never loads the HTML parser or urllib.
+    from .clip import ClipError, fetch_page, note_body
+    try:
+        page = fetch_page(args.url)
+    except ClipError as error:
+        raise ValueError(str(error)) from None
+    body = note_body(page, " ".join(args.text))
+    if len(body.encode("utf-8")) > EDIT_LIMIT_BYTES:
+        raise ValueError("That page is too long to keep as one note. Nothing was clipped.")
+    note = save_new_note(run, body)
+    if not sys.stdout.isatty():
+        print(note.id)
+    else:
+        print(terminal_text(f"Clipped to {note.collection}: {note.title} ({note.id[:8]})"))
 
 
 def _import_jotline_file(run: Invocation) -> None:
@@ -1045,11 +1085,16 @@ def run_export(run: Invocation) -> None:
     if fmt in BINARY and args.output is None:
         raise ValueError(f"{FORMAT_NAMES[fmt]} export needs --output FILE")
     titles = {} if fmt == "markdown" else run.vault.titles(run.workspace)
+    images = image_embedder(run.vault) if fmt != "markdown" and linked_names(note.body) else None
     if args.output is not None:
-        written = write_export(args.output, export_bytes(note.title, note.body, fmt, titles), force=args.force)
+        written = write_export(args.output, export_bytes(note.title, note.body, fmt, titles, images),
+                               force=args.force)
         print(terminal_text(written))
+        if carried := carry_attachments(run.vault, note.body, fmt, written):
+            print(terminal_text(carried), file=sys.stderr)
         return
-    body = note.body if fmt == "markdown" else export_bytes(note.title, note.body, fmt, titles).decode("utf-8")
+    body = (note.body if fmt == "markdown"
+            else export_bytes(note.title, note.body, fmt, titles, images).decode("utf-8"))
     if sys.stdout.isatty() and has_terminal_controls(body) and not args.raw:
         raise ValueError(REFUSED_CONTROLS)
     # A missing final newline glues the next shell prompt onto the note.
@@ -1064,7 +1109,7 @@ def run_tasks(run: Invocation) -> None:
     found = gather(notes, include_done=args.done, due_by=args.due)
     if args.json:
         print(json.dumps([dict(note=task.note_id, line=task.line, text=task.text, done=task.done,
-                               due=task.due, title=task.note_title) for task in found], ensure_ascii=True))
+                               due=task.due, title=task.note_title, repeat=task.repeat) for task in found], ensure_ascii=True))
     else:
         prefixes = short_ids(note.id for note in vault.notes())
         for task in found:
@@ -1090,11 +1135,16 @@ def run_done(run: Invocation) -> None:
     checked = {}
 
     def check(body: str) -> str:
-        updated, checked["task"] = set_done(body, line, not args.undo)
-        return updated
+        checked["ticked"] = tick(body, line, not args.undo)
+        return checked["ticked"].body
 
     vault.update_body(note_id, run.workspace, check)
-    print(("[ ]" if args.undo else "[x]") + "\t" + terminal_text(checked["task"].text))
+    ticked = checked["ticked"]
+    print(("[ ]" if args.undo else "[x]") + "\t" + terminal_text(ticked.task.text))
+    if ticked.following:
+        # The next one took this line, so the same reference names it.
+        print("[ ]\t" + terminal_text(ticked.following.text))
+        interactive_note(next_task_message(ticked.following))
 
 
 def run_sealing(run: Invocation) -> None:
@@ -1170,18 +1220,23 @@ def run_workspaces(run: Invocation) -> None:
 def run_backlinks(run: Invocation) -> None:
     note = read_note_here(run, run.args.id)
     info = run.vault.connections(note)
+    mentions = (unlinked_mentions(note, run.vault.workspace_notes(note.workspace))
+                if run.args.mentions else [])
     if run.args.json:
-        print(json.dumps({
+        report = {
             "id": note.id,
             "title": note.title,
             "locked": info.locked,
             "incoming": [item.as_dict() for item in info.incoming],
             "outgoing": [item.as_dict() for item in info.outgoing],
-        }, ensure_ascii=True))
+        }
+        if run.args.mentions:
+            report["mentions"] = [item.as_dict() for item in mentions]
+        print(json.dumps(report, ensure_ascii=True))
     else:
         if info.locked:
             print("Encrypted note (locked). Unlock with --unlock to see outgoing links.")
-        if not info.incoming and not info.outgoing:
+        if not info.incoming and not info.outgoing and not mentions:
             print("No links yet")
         for item in info.incoming:
             print("\t".join(terminal_text(field) for field in
@@ -1190,6 +1245,59 @@ def run_backlinks(run: Invocation) -> None:
             print("\t".join(terminal_text(field) for field in
                             (connection_mark(item.status), item.note_id or item.target,
                              item.title or item.status, item.snippet)))
+        for item in mentions:
+            print("\t".join(terminal_text(field) for field in
+                            ("~", f"{item.note_id}:{item.line}", item.title, item.snippet)))
+    report_warnings(run.vault)
+
+
+def run_attach(run: Invocation) -> None:
+    # Imported on use: no other command needs it.
+    from .attachments import attach_file, markdown_link, readable_size
+
+    args = run.args
+    note = read_note_here(run, args.id)
+    if note.locked:
+        raise ValueError("That note is encrypted and locked; pass --unlock to change it")
+    # Every file is read before anything is linked, so a missing one leaves the note as it was.
+    added = [(path, attach_file(run.vault, path)) for path in args.file]
+    links = "\n".join(markdown_link(attachment, path.name) for path, attachment in added)
+    note = run.vault.append_note(note.id, links + "\n", run.workspace, line_break=True)
+    if args.json:
+        print(json.dumps(note_record(note) | {"attachments": [attachment.as_dict() for _, attachment in added]},
+                         ensure_ascii=True))
+    elif sys.stdout.isatty():
+        total = readable_size(sum(attachment.size for _, attachment in added))
+        print(terminal_text(f"Attached {len(added)} file{'s' if len(added) != 1 else ''} ({total}) to "
+                            f"{note.title}"))
+    else:
+        print(note.id)
+    if note.encrypted:
+        interactive_note("The note is encrypted; its attachments are not.")
+    report_warnings(run.vault)
+
+
+def run_attachments(run: Invocation) -> None:
+    from .attachments import listed, readable_size, usage
+
+    warnings: list[str] = []
+    files = listed(run.vault, warnings)
+    used = usage(run.vault.notes())
+    if run.args.unused:
+        files = [attachment for attachment in files if attachment.name not in used]
+    if run.args.json:
+        print(json.dumps([attachment.as_dict() | {"notes": [note.id for note in used.get(attachment.name, [])]}
+                          for attachment in files], ensure_ascii=True))
+    else:
+        for attachment in files:
+            count = len(used.get(attachment.name, []))
+            print("\t".join((attachment.relative, readable_size(attachment.size),
+                             f"{count} note{'s' if count != 1 else ''}" if count else "unused")))
+        if not files:
+            interactive_note("No unused attachments" if run.args.unused
+                             else "No attachments yet; add one with jotline attach NOTE FILE")
+    for problem in warnings:
+        warning(problem)
     report_warnings(run.vault)
 
 
@@ -1225,7 +1333,7 @@ def run_without_vault(run: Invocation) -> None:
         else:
             print(terminal_text(no_vault_message(path)))
         return
-    if command in ("export", "backlinks", "edit", "move", "trash", "rename"):
+    if command in ("export", "backlinks", "edit", "move", "trash", "rename", "attach"):
         raise NoMatchingNote(f"No note with ID or title {args.id}; there is no vault yet at {path}")
     if command == "actions":
         run_actions(run)
@@ -1273,14 +1381,16 @@ COMMANDS = {
     "edit": run_edit, "move": run_move, "trash": run_trash, "rename": run_rename,
     "encrypt": run_sealing, "decrypt": run_sealing, "encryption": run_encryption,
     "workspaces": run_workspaces, "tags": run_tags, "doctor": run_doctor,
-    "filenames": run_filenames, "open": run_app, None: run_app,
+    "filenames": run_filenames, "attach": run_attach, "attachments": run_attachments,
+    "open": run_app, None: run_app,
 }
 # Commands that must not turn a mistyped path into a new vault. Some change a
 # note, but only one that already exists.
 READ_ONLY_COMMANDS = {"list", "actions", "export", "workspaces", "tags", "tasks", "doctor",
-                      "stats", "backlinks", "backups", "recoveries", "edit", "move", "trash", "rename"}
+                      "stats", "backlinks", "backups", "recoveries", "edit", "move", "trash", "rename",
+                      "attach", "attachments"}
 # Commands that do not look inside a workspace, so --workspace is not checked for them.
-ANY_WORKSPACE_COMMANDS = {"actions", "backup", "backups", "doctor", "encryption", "filenames"}
+ANY_WORKSPACE_COMMANDS = {"actions", "attachments", "backup", "backups", "doctor", "encryption", "filenames"}
 
 
 def check_workspace(args: argparse.Namespace, vault: Vault | None, settings: Settings) -> str:

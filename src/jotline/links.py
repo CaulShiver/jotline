@@ -272,6 +272,88 @@ def incoming_refs(target: LinkedNote, notes: list[LinkedNote]) -> list[LinkRef]:
     return refs
 
 
+MARKDOWN_LINK = re.compile(r"!?\[[^\]\n]*\]\([^)\n]*\)|<[^<>\s]+>")
+MENTION_MIN_LENGTH = 3
+
+
+@dataclass(frozen=True)
+class Mention:
+    """A note's title written out in another note without a link to it."""
+
+    note_id: str
+    title: str
+    line: int
+    column: int
+    text: str
+    snippet: str
+
+    def as_dict(self) -> dict[str, str | int]:
+        return {"id": self.note_id, "title": self.title, "line": self.line, "snippet": self.snippet}
+
+
+def mention_pattern(title: str) -> re.Pattern[str] | None:
+    """The title as whole words in any letter case, or None when it is too short to mean anything."""
+    title = " ".join(title.split())
+    if len(title) < MENTION_MIN_LENGTH or title == "Untitled":
+        return None
+    words = r"[ \t]+".join(re.escape(word) for word in title.split(" "))
+    return re.compile(r"(?<![\w\[])" + words + r"(?![\w\]])", re.IGNORECASE)
+
+
+def _mentions_in(body: str, pattern: re.Pattern[str]) -> Iterator[tuple[int, re.Match[str], str]]:
+    """(row, match, line) for each place the pattern is written as plain prose.
+
+    The first line with text is the note's own title, and a link there would
+    put markup in the title. Fenced code, code spans, wiki links, Markdown
+    links and autolinks are skipped: wrapping text inside any of them breaks it.
+    """
+    pairs, fenced = fenced_pairs(body)
+    titled = False
+    for row, (content, _) in enumerate(pairs):
+        if not titled:
+            titled = bool(content.strip())
+            continue
+        if row in fenced:
+            continue
+        taken = None
+        for match in pattern.finditer(content):
+            if taken is None:
+                taken = sorted(code_spans(content)
+                               + [found.span() for found in LINK.finditer(content)]
+                               + [found.span() for found in MARKDOWN_LINK.finditer(content)])
+            if not any(start < match.end() and match.start() < end for start, end in taken):
+                yield row, match, content
+
+
+def unlinked_mentions(target: LinkedNote, notes: list[LinkedNote]) -> list[Mention]:
+    """The first place each other note writes this note's title without linking it."""
+    pattern = None if target.locked else mention_pattern(target.title)
+    if pattern is None:
+        return []
+    found = []
+    for note in notes:
+        if note.id == target.id or note.locked or not pattern.search(note.body):
+            continue
+        for row, match, content in _mentions_in(note.body, pattern):
+            found.append(Mention(note.id, note.title, row + 1, match.start(), match[0], snippet_text(content)))
+            break
+    return found
+
+
+def link_mention(body: str, mention: Mention, target_id: str) -> str:
+    """Turn one mention into ``[[id|the words as written]]``, changing nothing else."""
+    pairs, _ = fenced_pairs(body)
+    if mention.line > len(pairs):
+        raise ValueError("That mention is no longer in the note")
+    content, ending = pairs[mention.line - 1]
+    end = mention.column + len(mention.text)
+    if content[mention.column:end] != mention.text:
+        raise ValueError("That mention is no longer in the note")
+    label = mention.text.replace("|", " ").replace("[", "").replace("]", "")
+    pairs[mention.line - 1] = (content[:mention.column] + f"[[{target_id}|{label}]]" + content[end:], ending)
+    return "".join(content + ending for content, ending in pairs)
+
+
 def connect_note(target: LinkedNote, notes: list[LinkedNote], *, body: str | None = None) -> NoteConnections:
     """Incoming and outgoing connections for one note.
 

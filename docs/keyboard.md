@@ -83,6 +83,12 @@ when the note's text changed in between (another program, `$EDITOR`, a task
 ticked from the palette, a sync), and is never kept for encrypted or trashed
 notes. See [Markdown editing](markdown.md) for formatting commands.
 
+### Vim keys
+
+The editor can take Vim-style keys instead: normal, insert and visual modes,
+motions, operators, counts, text objects, `.` and `u`. They are off until you
+turn on **Vim keys in the editor** in Settings. See [Vim keys](vim.md).
+
 ### In the outliner
 
 | Key | Action |
@@ -113,7 +119,7 @@ reassigned, and these start unassigned so you can give them a key:
 - Every formatting command: bold, italic, strikethrough, inline code, heading,
   bullet, numbered and task lists, quote, code block, link, image, table,
   horizontal rule, indent and outdent lines
-- Previous daily log, next daily log, open daily log by date
+- Previous daily log, next daily log, open daily log by date, daily log calendar
 - Extract selection to new note, process next inbox note
 - Edit this note in `$EDITOR`
 - Back to previous note, switch workspace
