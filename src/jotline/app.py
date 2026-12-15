@@ -459,8 +459,9 @@ class Jotline(App):
     def poll_visible_notes(self) -> None:
         # Closing removes the widgets before it stops the timers, so a last
         # tick can find an empty screen.
-        sidebar = self.query("#sidebar")
-        if len(self.screen_stack) != 1 or not sidebar or sidebar.first().has_class("hidden"):
+        if not self.is_running:
+            return
+        if len(self.screen_stack) != 1 or self.query_one("#sidebar").has_class("hidden"):
             return
         if self._search_timer is not None:
             return  # The pending query refresh reads the same disk changes.
@@ -484,7 +485,7 @@ class Jotline(App):
         lose by showing the new file, so do that. Unsaved text is never
         replaced: it keeps the conflict review that saving already gives.
         """
-        if len(self.screen_stack) != 1 or self.current.original is None or not self.query("#editor"):
+        if not self.is_running or len(self.screen_stack) != 1 or self.current.original is None:
             return
         stamp = self.open_note_stamp()
         if stamp == self._open_note_stamp:

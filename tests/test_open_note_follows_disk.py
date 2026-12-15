@@ -1,4 +1,6 @@
 """The open note shows what is on disk while nothing typed here is unsaved."""
+from textual.css.query import NoMatches
+
 from jotline.app import Jotline
 from jotline.store import Vault
 
@@ -111,13 +113,20 @@ async def test_nothing_reloads_under_a_dialog(tmp_path):
         assert app.editor().text.endswith('later')
 
 
-async def test_a_poll_that_fires_while_the_app_closes_does_nothing(tmp_path):
+async def test_a_poll_that_fires_while_the_app_closes_does_nothing(tmp_path, monkeypatch):
     app = Jotline(Vault(tmp_path))
     async with app.run_test(size=(110, 34)) as pilot:
         await saved_note(app, pilot, 'first')
         Vault(tmp_path).append_note(app.current.id, 'added from the shell', 'default')
-        # Closing removes the widgets before it stops the timers, so a poll
-        # can tick once more with nothing on the screen.
-        await app.screen.remove_children()
-        app.poll_visible_notes()
-        app.poll_open_note()
+
+        def gone(*_arguments):
+            raise NoMatches('the widgets are removed before the timers stop')
+
+        # Closing marks the app as stopped, removes the widgets and only then
+        # stops the timers, so a poll can tick once more in between.
+        with monkeypatch.context() as closing:
+            closing.setattr(Jotline, 'is_running', False)
+            closing.setattr(app, 'query_one', gone)
+            app.poll_visible_notes()
+            app.poll_open_note()
+        assert app.is_running
